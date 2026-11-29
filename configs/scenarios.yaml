@@ -1,0 +1,56 @@
+# Scenario configs for llmdelay.make_env (master plan §3.1-3.2).
+# `base` is merged into every scenario; scenario keys override it.
+base:
+  lanes_count: 4
+  duration: 40                 # decision steps (policy_frequency = 1 Hz)
+  policy_frequency: 1
+  simulation_frequency: 15
+  ego_spacing: 2
+  initial_lane_id: null
+  collision_reward: -1
+  right_lane_reward: 0.1
+  high_speed_reward: 0.4
+  lane_change_reward: 0
+  reward_speed_range: [20, 30]
+  normalize_reward: true
+  offroad_terminal: false
+  action:
+    type: DiscreteMetaAction
+    # DiLu's ego speed set (np.linspace(5, 32, 9)): lets the ego slow down to 5 m/s.
+    # highway-env's default [20, 25, 30] cannot brake below 20 m/s, so the brake scenario
+    # would only be survivable by lane changes.
+    target_speeds: [5.0, 8.375, 11.75, 15.125, 18.5, 21.875, 25.25, 28.625, 32.0]
+  other_vehicles_type: highway_env.vehicle.behavior.IDMVehicle
+
+observations:
+  image:
+    type: GrayscaleObservation
+    observation_shape: [128, 64]
+    stack_size: 4
+    weights: [0.2989, 0.5870, 0.1140]
+    scaling: 1.75
+  kinematics:
+    type: Kinematics
+    vehicles_count: 15
+    features: [presence, x, y, vx, vy]
+    absolute: false
+    normalize: true
+    see_behind: true
+
+scenarios:
+  dense:
+    vehicles_count: 30
+    vehicles_density: 2.0
+  brake:
+    vehicles_count: 20
+    vehicles_density: 1.5
+    brake:
+      step_range: [8, 15]      # inclusive; drawn with np.random.default_rng(seed).integers(8, 16)
+      target_speed: 5.0        # m/s
+      decel: -6.0              # m/s^2
+      duration_s: 3.0
+      max_lead_distance: 200.0 # m; if no lead in the ego lane, retry on the next steps
+  aggressive:
+    vehicles_count: 25
+    vehicles_density: 1.0
+    other_vehicles_type: highway_env.vehicle.behavior.AggressiveVehicle
