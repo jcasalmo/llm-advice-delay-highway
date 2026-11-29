@@ -1,0 +1,7 @@
+# Checks that run_many keeps several episodes in flight on the cluster (8 episodes, 4 x 2).
+methods: [llm_only]
+scenarios: [brake]
+seeds: [2, 3, 4, 5, 6, 7, 8, 9]
+ks: [2]
+processes: 4
+threads: 2
