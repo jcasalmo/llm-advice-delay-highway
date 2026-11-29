@@ -70,7 +70,9 @@ def main(argv=None):
     threads = a.threads or cfg.get("threads", 1)
     trace = a.trace or bool(cfg.get("trace", False))
 
+    from llmdelay.llm.cache import LLMCache
     from llmdelay.runner import parse_slice, run_many, select_cells
+    LLMCache().close()  # create the cache file (and WAL mode) once, before the workers race for it
     cells = [{"method": m, "scenario": s, "seed": sd, "k": k, "llm": a.llm}
              for m, s, k, sd in itertools.product(methods, scenarios, ks, seeds)]
     sl = parse_slice(a.slice)

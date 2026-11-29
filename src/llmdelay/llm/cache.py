@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import sqlite3
 import threading
 import time
@@ -47,9 +48,12 @@ class LLMCache:
         self._local = threading.local()
         if not readonly:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            con = self._con()
-            con.executescript(self._SCHEMA)
-            con.commit()
+
+            def _init():
+                con = self._con()
+                con.executescript(self._SCHEMA)
+                con.commit()
+            self._retry(_init)
 
     def _con(self) -> sqlite3.Connection:
         con = getattr(self._local, "con", None)
@@ -58,19 +62,26 @@ class LLMCache:
                 con = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=60, check_same_thread=False)
             else:
                 con = sqlite3.connect(self.path, timeout=60, check_same_thread=False)
-                con.execute("PRAGMA journal_mode=WAL")
-                con.execute("PRAGMA synchronous=NORMAL")
+                try:
+                    # Switching to WAL needs an exclusive lock and ignores the busy timeout, so
+                    # many processes opening a new file at once can get "database is locked".
+                    if con.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+                        con.execute("PRAGMA journal_mode=WAL")
+                    con.execute("PRAGMA synchronous=NORMAL")
+                except sqlite3.OperationalError:
+                    con.close()
+                    raise
             self._local.con, self._local.pid = con, os.getpid()
         return con
 
-    def _retry(self, fn):
-        for i in range(20):
+    def _retry(self, fn, tries: int = 60):
+        for i in range(tries):
             try:
                 return fn()
             except sqlite3.OperationalError as e:  # "database is locked" under heavy contention
                 if "locked" not in str(e) and "busy" not in str(e):
                     raise
-                time.sleep(0.05 * (i + 1))
+                time.sleep(min(1.0, 0.05 * (i + 1)) * (0.5 + random.random()))
         return fn()
 
     # --- chat replies ---
