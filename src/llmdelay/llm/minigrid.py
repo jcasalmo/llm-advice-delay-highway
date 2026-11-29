@@ -73,6 +73,9 @@ def main(argv=None):
     from llmdelay.llm.cache import LLMCache
     from llmdelay.runner import parse_slice, run_many, select_cells
     LLMCache().close()  # create the cache file (and WAL mode) once, before the workers race for it
+    old_err = Path(str(a.out) + ".errors.jsonl")
+    if old_err.exists():  # failed cells are retried now; keep the old log aside
+        old_err.rename(str(old_err) + f".{int(time.time())}")
     cells = [{"method": m, "scenario": s, "seed": sd, "k": k, "llm": a.llm}
              for m, s, k, sd in itertools.product(methods, scenarios, ks, seeds)]
     sl = parse_slice(a.slice)
