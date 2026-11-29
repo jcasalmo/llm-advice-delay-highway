@@ -10,3 +10,4 @@ models/ckpt/
 .pytest_cache/
 .DS_Store
 *.egg-info/
+third_party/dilu_src/

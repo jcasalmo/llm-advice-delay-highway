@@ -12,4 +12,5 @@ matplotlib>=3.8
 pyyaml>=6
 openai>=1.40
 tqdm>=4.66
+sentence-transformers>=3   # session B: local bge-small retrieval embeddings
 -e .
