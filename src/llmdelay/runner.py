@@ -258,6 +258,10 @@ def run_many(policy_factory: Callable[[dict], object], cells: Iterable[dict], ou
         bar.close()
     for p in procs:
         p.join(timeout=10)
+    if n_done < len(todo):
+        import sys
+        print(f"WARNING run_many: workers exited with {len(todo) - n_done} of {len(todo)} cells unfinished "
+              f"(exit codes {[p.exitcode for p in procs]}); re-run to resume", file=sys.stderr)
     return out_path
 
 

@@ -101,7 +101,8 @@ def main():
         hp["policy_kwargs"] = dict(net_arch=[256, 256])
     if a.resume:
         model = DQN.load(a.resume, env=venv, device=device, tensorboard_log=str(ROOT / "results/raw/tb"))
-        model.exploration_initial_eps = a.exploration_final  # continue mostly greedy
+        eps = a.exploration_final
+        model.exploration_schedule = lambda _progress: eps  # continue at the final epsilon
     else:
         model = DQN(policy, venv, verbose=1, device=device, seed=TRAIN_SEED0 + a.seed_offset,
                     tensorboard_log=str(ROOT / "results/raw/tb"), **hp)
