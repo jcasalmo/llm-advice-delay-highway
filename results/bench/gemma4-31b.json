@@ -1,0 +1,40 @@
+{
+ "model": "gemma4-31b",
+ "hf_repo": "RedHatAI/gemma-4-31B-it-FP8-block",
+ "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+ "vllm": "0.34.0",
+ "server_ready_s": 150.0,
+ "job": "66985221",
+ "date": "2026-11-29T14:45:40-0500",
+ "prompts": "real DiLu (describer + bge top-3 memories), seeds 200+",
+ "seq": {
+  "n": 8,
+  "latency_mean": 14.73547977115959,
+  "latency_p50": 15.099915091879666,
+  "latency_p90": 17.7627385051921,
+  "latency_min": 9.576386779546738,
+  "latency_max": 19.637049650773406,
+  "tokens_in_mean": 3348,
+  "tokens_out_mean": 563.375,
+  "parse_ok_rate": 1.0,
+  "finish_length_rate": 0.0
+ },
+ "conc": {
+  "n": 192,
+  "latency_mean": 98.73513152492039,
+  "latency_p50": 107.65612456109375,
+  "latency_p90": 126.31654527466745,
+  "latency_min": 36.95656371675432,
+  "latency_max": 156.28776546753943,
+  "tokens_in_mean": 3592.2447916666665,
+  "tokens_out_mean": 623.9739583333334,
+  "parse_ok_rate": 1.0,
+  "finish_length_rate": 0.0,
+  "concurrency": 96,
+  "wall_s": 238.23550203815103,
+  "calls_per_s": 0.8059252225524856,
+  "out_tok_per_s": 502.87635123674704
+ },
+ "k_nat": 15,
+ "k_nat_p90": 18
+}

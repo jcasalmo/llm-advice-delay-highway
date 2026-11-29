@@ -31,4 +31,5 @@ models:
     hf_repo: openai/gpt-oss-120b
     path: ${SCRATCH}/gpt-oss-120b
     args: ["--reasoning-parser", "openai_gptoss"]
+    modules: ["cuda/13.1.0"]       # flashinfer JIT-compiles the MXFP4 MoE kernels: needs nvcc
     extra_body: {reasoning_effort: low}

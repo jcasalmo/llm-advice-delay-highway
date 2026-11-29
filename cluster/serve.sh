@@ -30,13 +30,17 @@ if key not in cfg["models"]:
     sys.exit(f"unknown model key {key!r}; have {list(cfg['models'])}")
 m = cfg["models"][key]
 path = os.path.expanduser(m["path"].replace("${SCRATCH}", cfg["scratch"]))
-print(port); print(path)
+print(port); print(path); print(" ".join(m.get("modules", [])))
 for a in cfg.get("common_args", []) + m.get("args", []):
     print(a)
 EOF
 ) || exit 1
-PORT=${SPEC[0]}; MODEL_PATH=${SPEC[1]}; ARGS=("${SPEC[@]:2}")
+PORT=${SPEC[0]}; MODEL_PATH=${SPEC[1]}; MODULES=${SPEC[2]}; ARGS=("${SPEC[@]:3}")
 [ -f "$MODEL_PATH/config.json" ] || { echo "SERVE_FAIL: no model at $MODEL_PATH"; exit 1; }
+if [ -n "$MODULES" ]; then
+    module load $MODULES || { echo "SERVE_FAIL: module load $MODULES"; exit 1; }
+    echo "serve.sh: loaded modules $MODULES (CUDA_HOME=${CUDA_HOME:-})"
+fi
 
 LOG=$LOG_DIR/vllm_${KEY}_${JOB}.log
 echo "serve.sh: $KEY from $MODEL_PATH on :$PORT  args: ${ARGS[*]}"

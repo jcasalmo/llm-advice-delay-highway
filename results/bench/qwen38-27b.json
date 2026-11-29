@@ -1,0 +1,40 @@
+{
+ "model": "qwen38-27b",
+ "hf_repo": "Qwen/Qwen3.8-27B-FP8",
+ "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+ "vllm": "0.34.0",
+ "server_ready_s": 75.0,
+ "job": "66985219",
+ "date": "2026-11-29T14:31:05-0500",
+ "prompts": "real DiLu (describer + bge top-3 memories), seeds 200+",
+ "seq": {
+  "n": 8,
+  "latency_mean": 21.934036338934675,
+  "latency_p50": 15.729963269084692,
+  "latency_p90": 42.960133547149596,
+  "latency_min": 5.214321808889508,
+  "latency_max": 43.37299516797066,
+  "tokens_in_mean": 3303.375,
+  "tokens_out_mean": 1008.75,
+  "parse_ok_rate": 0.875,
+  "finish_length_rate": 0.125
+ },
+ "conc": {
+  "n": 192,
+  "latency_mean": 64.47186049409599,
+  "latency_p50": 57.00064383074641,
+  "latency_p90": 107.15821194387973,
+  "latency_min": 18.048686692491174,
+  "latency_max": 136.61432598903775,
+  "tokens_in_mean": 3537.5104166666665,
+  "tokens_out_mean": 925.84375,
+  "parse_ok_rate": 0.9114583333333334,
+  "finish_length_rate": 0.08854166666666667,
+  "concurrency": 96,
+  "wall_s": 163.87027639336884,
+  "calls_per_s": 1.1716584863694626,
+  "out_tok_per_s": 1084.772686739627
+ },
+ "k_nat": 22,
+ "k_nat_p90": 43
+}
