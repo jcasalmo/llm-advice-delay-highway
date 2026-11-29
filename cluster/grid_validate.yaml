@@ -1,0 +1,9 @@
+# LLM-only k=0 on dense tuning seeds 100-102 (plan 03 step 8), same as the gpt41-mini validation.
+# GRID_SCRIPT="-m llmdelay.llm.minigrid" sbatch --time=00:45:00 cluster/run_grid.sbatch cluster/grid_validate.yaml 0/1 qwen38-27b
+methods: [llm_only]
+scenarios: [dense]
+seeds: [100, 101, 102]
+ks: [0]
+processes: 3
+threads: 1
+trace: true

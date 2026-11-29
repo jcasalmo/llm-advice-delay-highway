@@ -1,0 +1,9 @@
+# Tiny end-to-end check of cluster/run_grid.sbatch (session B): 2 episodes, LLM-only k=2, brake.
+# GRID_SCRIPT="-m llmdelay.llm.minigrid" sbatch --time=00:40:00 cluster/run_grid.sbatch cluster/grid_smoke.yaml 0/1 qwen38-27b
+methods: [llm_only]
+scenarios: [brake]
+seeds: [0, 1]
+ks: [2]
+processes: 2
+threads: 1
+trace: true

@@ -1,0 +1,10 @@
+You are driving on a road with 4 lanes, and you are currently driving in the rightmost lane. Your current position is `(177.47, 12.00)`, speed is 25.00 m/s, acceleration is 0.00 m/s^2, and lane position is 177.47 m.
+There are other vehicles driving around you, and below is their basic information:
+- Vehicle `490` is driving on the lane to your left and is ahead of you. The position of it is `(186.54, 8.00)`, speed is 21.12 m/s, acceleration is 0.00 m/s^2, and lane position is 186.54 m.
+- Vehicle `268` is driving on the same lane as you and is ahead of you. The position of it is `(209.13, 12.00)`, speed is 23.81 m/s, acceleration is 0.00 m/s^2, and lane position is 209.13 m.
+
+Your available actions are: 
+IDLE - remain in the current lane with current speed Action_id: 1
+Turn-left - change lane to the left of the current lane Action_id: 0
+Acceleration - accelerate the vehicle Action_id: 3
+Deceleration - decelerate the vehicle Action_id: 4

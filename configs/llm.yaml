@@ -1,0 +1,50 @@
+# LLM backends (session B). Pick one with --llm <key> (default below).
+# All backends speak the OpenAI chat API. ${VAR:-default} is expanded from the environment:
+# on Great Lakes the job sets LLM_BASE_URL=http://localhost:8000/v1 (cluster/run_grid.sbatch);
+# on the Mac, an SSH tunnel to a compute node gives the same URL.
+# Prices are USD per 1M tokens (0 = local; GPU cost is tracked separately in STATUS.md).
+default: qwen38-27b
+
+generation:
+  temperature: 0
+  max_tokens: 2000          # DiLu-style replies average ~900-1000 tokens; 1200 cut long ones off
+  timeout_s: 300
+  max_wait_s: 900           # keep retrying connection errors / 5xx this long (server may be starting)
+
+dilu:
+  few_shot: 3               # DiLu's config.yaml few_shot_num
+  intention: "Drive safely and avoid collisons"   # run_dilu.py, typo kept
+
+budget_usd: 10              # API backends only; global spend in llm_cache/spend.json
+
+backends:
+  qwen38-27b:
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: qwen38-27b
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    price_in: 0
+    price_out: 0
+  qwen36-35b-a3b:
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: qwen36-35b-a3b
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    price_in: 0
+    price_out: 0
+  gemma4-31b:
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: gemma4-31b
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    price_in: 0
+    price_out: 0
+  gptoss-120b:
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: gptoss-120b
+    extra_body: {reasoning_effort: low}
+    price_in: 0
+    price_out: 0
+  gpt41-mini:
+    base_url: "https://api.openai.com/v1"
+    model: gpt-4.1-mini
+    api_key_env: OPENAI_API_KEY
+    price_in: 0.40          # list price, Nov 2026
+    price_out: 1.60
