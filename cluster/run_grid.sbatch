@@ -9,7 +9,7 @@
 # GRID       configs/<GRID>.yaml (session C's grid configs), or a path ending in .yaml
 # SLICE      i/N (0-based, 0 <= i < N, as llmdelay.runner.parse_slice), passed to --slice
 # MODEL_KEY  a key of cluster/models.yaml and configs/llm.yaml
-# Results:   ~/llmdelay/results/raw/<GRID>/<i>of<N>.jsonl (via the code/results/raw symlink; resumable)
+# Results:   ~/llmdelay/results/raw/<GRID>/<MODEL>_<i>of<N>.jsonl (via the code/results/raw symlink; resumable)
 # LLM cache: ~/llmdelay/llm_cache/<GRID>_<MODEL>_<i>of<N>.sqlite (one file per job: no lock fights)
 # Set GRID_SCRIPT to run another driver script (default scripts/run_grid.py).
 #SBATCH --job-name=llmdelay-grid
@@ -51,9 +51,9 @@ mkdir -p "results/raw/$GRID"
 T0=$(date +%s)
 [ -f "$CONFIG" ] || { echo "GRID_FAIL: no $CONFIG"; exit 1; }
 python ${GRID_SCRIPT:-scripts/run_grid.py} --config "$CONFIG" --slice "$SLICE" --llm "$MODEL" \
-    --out "results/raw/$GRID/$TAG.jsonl" "$@"
+    --out "results/raw/$GRID/${MODEL}_$TAG.jsonl" "$@"
 RC=$?
-echo "GRID_EXIT rc=$RC after $(( $(date +%s) - T0 )) s; rows: $(wc -l < results/raw/$GRID/$TAG.jsonl 2>/dev/null || echo 0)"
+echo "GRID_EXIT rc=$RC after $(( $(date +%s) - T0 )) s; rows: $(wc -l < results/raw/$GRID/${MODEL}_$TAG.jsonl 2>/dev/null || echo 0)"
 grep -E "Avg prompt throughput" "$L/logs/vllm_${MODEL}_${SLURM_JOB_ID:-local}.log" | tail -2
 echo "END $(date -Is)"
 exit $RC

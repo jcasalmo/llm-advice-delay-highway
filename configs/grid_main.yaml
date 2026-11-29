@@ -1,0 +1,29 @@
+# E1, main grid (master plan §3.8): 4 drivers x k in {0,1,2,4,8,16} x 3 scenarios x eval seeds 0-29,
+# LLM = qwen38-27b. Blocks run in this order (and dense, brake before aggressive inside a block).
+# Run per block with --select, e.g.
+#   sbatch cluster/run_grid.sbatch grid_main 0/1 qwen38-27b --select e1_llm_only
+processes: 16
+threads: 8          # 128 episodes in flight per job (vLLM queues the excess)
+trace: true         # per-step traces in every row (F6, failure analysis)
+
+blocks:
+  - name: e1_llm_only
+    methods: [llm_only]
+    scenarios: [dense, brake, aggressive]
+    ks: [0, 1, 2, 4, 8, 16]
+    seeds: "0-29"
+    llm: qwen38-27b
+
+  - name: e1_hybrid
+    methods: [hybrid_unfiltered, hybrid_filtered]
+    scenarios: [dense, brake, aggressive]
+    ks: [0, 1, 2, 4, 8, 16]
+    seeds: "0-29"
+    llm: qwen38-27b
+    extra: {base: dqn, advisor: dilu, filter: full}
+
+  - name: e1_dqn            # no LLM: run on the Mac with --llm none
+    methods: [dqn]
+    scenarios: [dense, brake, aggressive]
+    ks: [-1]
+    seeds: "0-29"

@@ -1,0 +1,72 @@
+# E2, model comparison (master plan §3.8): 4 open models x {LLM-only, filtered hybrid} on brake,
+# k in {0, 2, 8, k_nat}, eval seeds 0-29. One server per job, so run per model:
+#   sbatch cluster/run_grid.sbatch grid_models 0/1 gemma4-31b --select e2_llm_only
+# k_nat = ceil(mean concurrency-1 latency, real DiLu prompts, RTX Pro 6000) from results/bench/*.json
+# (scripts/natural_k.py): qwen38-27b 22, qwen36-35b-a3b 3, gemma4-31b 15, gptoss-120b 2.
+# qwen38-27b at k in {0, 2, 8} is shared with E1 (same cells; the runner skips duplicates by key only
+# within one file, so E1's rows are reused by analyze.py instead of re-running them here).
+processes: 16
+threads: 8
+trace: true
+
+blocks:
+  - name: e2_llm_only
+    methods: [llm_only]
+    scenarios: [brake]
+    ks: [0, 2, 8]
+    seeds: "0-29"
+    llm: [qwen36-35b-a3b, gemma4-31b, gptoss-120b]
+
+  - name: e2_llm_only_knat_qwen38
+    methods: [llm_only]
+    scenarios: [brake]
+    ks: [22]
+    seeds: "0-29"
+    llm: qwen38-27b
+
+  - name: e2_llm_only_knat_qwen36
+    methods: [llm_only]
+    scenarios: [brake]
+    ks: [3]
+    seeds: "0-29"
+    llm: qwen36-35b-a3b
+
+  - name: e2_llm_only_knat_gemma4
+    methods: [llm_only]
+    scenarios: [brake]
+    ks: [15]
+    seeds: "0-29"
+    llm: gemma4-31b
+  # gptoss-120b: k_nat = 2, already in e2_llm_only
+
+  - name: e2_filtered
+    methods: [hybrid_filtered]
+    scenarios: [brake]
+    ks: [0, 2, 8]
+    seeds: "0-29"
+    llm: [qwen36-35b-a3b, gemma4-31b, gptoss-120b]
+    extra: {base: dqn, advisor: dilu, filter: full}
+
+  - name: e2_filtered_knat
+    methods: [hybrid_filtered]
+    scenarios: [brake]
+    ks: [22]
+    seeds: "0-29"
+    llm: qwen38-27b
+    extra: {base: dqn, advisor: dilu, filter: full}
+
+  - name: e2_filtered_knat_qwen36
+    methods: [hybrid_filtered]
+    scenarios: [brake]
+    ks: [3]
+    seeds: "0-29"
+    llm: qwen36-35b-a3b
+    extra: {base: dqn, advisor: dilu, filter: full}
+
+  - name: e2_filtered_knat_gemma4
+    methods: [hybrid_filtered]
+    scenarios: [brake]
+    ks: [15]
+    seeds: "0-29"
+    llm: gemma4-31b
+    extra: {base: dqn, advisor: dilu, filter: full}
