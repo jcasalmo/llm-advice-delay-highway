@@ -63,6 +63,26 @@ def _make(rank, n_envs, obs, monitor_dir, seed_offset, reward=None):
     return thunk
 
 
+
+class ResumeEpsilon:
+    """Picklable epsilon schedule that decays eps0 -> eps1 over the first `frac` of the new steps."""
+
+    def __init__(self, eps0, eps1, frac, start, n_new):
+        self.eps0, self.eps1, self.frac, self.start, self.n_new = eps0, eps1, frac, start, n_new
+
+    def __call__(self, progress_remaining):
+        done_new = (1.0 - progress_remaining) * (self.start + self.n_new) - self.start
+        return self.eps1 + (self.eps0 - self.eps1) * max(0.0, 1 - done_new / (self.frac * self.n_new))
+
+
+class ConstantSchedule:
+    def __init__(self, value):
+        self.value = value
+
+    def __call__(self, _progress_remaining):
+        return self.value
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", default="cnn_v1")
@@ -116,12 +136,15 @@ def main():
         eps0, eps1, frac = (a.resume_eps if a.resume_eps is not None else a.exploration_final,
                             a.exploration_final, a.exploration_fraction)
         # decay over the NEW steps only (SB3's progress counts the parent run's steps too)
+        # The schedules must not capture `model`: SB3 pickles them into every checkpoint, and
+        # pickling the model drags in the SubprocVecEnv (AuthenticationString TypeError).
+        # learn(reset_num_timesteps=False) gives progress_remaining = 1 - num_timesteps / (start + n_new),
+        # so the new-step count is recovered from progress_remaining alone.
         start, n_new = int(model.num_timesteps), a.steps
-        model.exploration_schedule = lambda _pr: eps1 + (eps0 - eps1) * max(
-            0.0, 1 - (model.num_timesteps - start) / (frac * n_new))
+        model.exploration_schedule = ResumeEpsilon(eps0, eps1, frac, start, n_new)
         model.gamma = a.gamma
         model.learning_rate = a.lr
-        model.lr_schedule = lambda _pr: a.lr
+        model.lr_schedule = ConstantSchedule(a.lr)
     else:
         model = DQN(policy, venv, verbose=1, device=device, seed=TRAIN_SEED0 + a.seed_offset,
                     tensorboard_log=str(ROOT / "results/raw/tb"), **hp)
