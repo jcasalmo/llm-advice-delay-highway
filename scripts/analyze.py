@@ -1,0 +1,202 @@
+"""Aggregate grid rows into the result tables (master plan §3.7).
+
+Reads every results/raw/grid_main/*.jsonl and results/raw/grid_models/*.jsonl (plus any --extra
+files), keeps the last row per cell_key, and writes results/summary/:
+  main_table.csv    E1: method x scenario x k (LLM qwen38-27b) + the DQN-only rows
+  model_table.csv   E2: model x method x k on brake (k_nat marked), with latency and k_nat
+  paired_tests.csv  filtered vs unfiltered (and vs DQN) on the same seeds: McNemar + Wilcoxon
+  cells_run.csv     n per cell (what actually ran)
+Per cell: n, collision rate + Wilson 95% CI, distance / avg speed / steps + bootstrap 95% CI
+(2 000 resamples), LLM calls per episode, parse-fail and check-prompt rates, advice applied,
+rejections by reason (share of arrived advice), override rate.
+
+  python scripts/analyze.py [--extra results/raw/foo.jsonl ...] [--main-llm qwen38-27b]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from llmdelay.metrics import bootstrap_ci, mcnemar, wilson_ci  # noqa: E402
+
+SUMMARY = ROOT / "results" / "summary"
+METHODS = ["dqn", "hybrid_unfiltered", "hybrid_filtered", "llm_only"]
+SCENARIOS = ["dense", "brake", "aggressive"]
+DROP_COLS = {"trace"}
+
+
+def load_rows(paths) -> pd.DataFrame:
+    rows = []
+    for p in paths:
+        p = Path(p)
+        if not p.exists():
+            continue
+        for line in open(p):
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # torn last line of a killed job
+            for c in DROP_COLS:
+                r.pop(c, None)
+            r["_file"] = p.name
+            rows.append(r)
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows)
+    df = df.drop_duplicates("cell_key", keep="last")
+    if "llm" not in df:
+        df["llm"] = np.nan
+    df["llm"] = df["llm"].fillna("none")
+    return df
+
+
+def default_paths(extra=()):
+    raw = ROOT / "results" / "raw"
+    return sorted(raw.glob("grid_main/*.jsonl")) + sorted(raw.glob("grid_models/*.jsonl")) + [Path(p) for p in extra]
+
+
+def _mean(df, col):
+    return float(df[col].mean()) if col in df and len(df) else np.nan
+
+
+def summarize_cell(g: pd.DataFrame) -> dict:
+    n = len(g)
+    coll = g["collision"].astype(bool)
+    p, lo, hi = wilson_ci(int(coll.sum()), n)
+    out = {"n": n, "collision_rate": p, "collision_lo": lo, "collision_hi": hi}
+    for col in ("distance", "avg_speed", "steps_survived"):
+        m, l, h = bootstrap_ci(g[col].values)
+        out.update({f"{col}_mean": m, f"{col}_lo": l, f"{col}_hi": h})
+    out["min_ttc_median"] = float(g["min_ttc"].median()) if "min_ttc" in g else np.nan
+    if "llm_calls" in g and g["llm_calls"].notna().any():
+        q = g["llm_queries"].sum() if "llm_queries" in g else np.nan
+        out.update({
+            "llm_calls_per_ep": _mean(g, "llm_calls"),
+            "llm_tokens_in_per_call": g["llm_tokens_in"].sum() / max(1, g["llm_calls"].sum()),
+            "llm_tokens_out_per_call": g["llm_tokens_out"].sum() / max(1, g["llm_calls"].sum()),
+            "llm_latency_mean_s": _mean(g, "llm_latency_mean"),
+            "parse_fail_rate": g["parse_fails"].sum() / q if q else np.nan,
+            "check_prompt_rate": (g["check_prompts"].sum() / q) if "check_prompts" in g and q else np.nan,
+            "advice_applied_per_ep": _mean(g, "advice_applied"),
+            "llm_cost_usd": float(g["llm_cost"].sum()) if "llm_cost" in g else 0.0,
+        })
+    if "advice_arrived" in g and g["advice_arrived"].notna().any():
+        arr = g["advice_arrived"].sum()
+        out["advice_arrived_per_ep"] = _mean(g, "advice_arrived")
+        out["applied_share"] = g["advice_applied"].sum() / arr if arr else np.nan
+        out["overrode_dqn_share"] = g["advice_overrode_dqn"].sum() / arr if arr else np.nan
+        for r in ("age", "scene", "ttc"):
+            c = f"advice_rejected_{r}"
+            out[f"rejected_{r}_share"] = g[c].sum() / arr if c in g and arr else np.nan
+            w = f"would_fail_{r}"
+            out[f"would_fail_{r}_share"] = g[w].sum() / arr if w in g and arr else np.nan
+    return out
+
+
+def table(df: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    out = []
+    for key, g in df.groupby(keys, dropna=False):
+        out.append({**dict(zip(keys, key if isinstance(key, tuple) else (key,))), **summarize_cell(g)})
+    t = pd.DataFrame(out)
+    sort = []
+    if "scenario" in t:
+        t["_s"] = t["scenario"].map({s: i for i, s in enumerate(SCENARIOS)}).fillna(9)
+        sort.append("_s")
+    if "method" in t:
+        t["_m"] = t["method"].map({m: i for i, m in enumerate(METHODS)}).fillna(9)
+        sort.append("_m")
+    t = t.sort_values(sort + [k for k in keys if k not in ("method", "scenario")]).drop(columns=sort)
+    return t.reset_index(drop=True)
+
+
+def paired_tests(A: pd.DataFrame, B: pd.DataFrame, name_a: str, name_b: str, match_k: bool = True) -> pd.DataFrame:
+    """Pair rows of A and B on (scenario, seed) [and k]; per (scenario, k) of A: exact McNemar on
+    collisions and Wilcoxon signed-rank on distance."""
+    from scipy.stats import wilcoxon
+    out = []
+    on = ["scenario", "seed"] + (["k"] if match_k else [])
+    m_all = A.merge(B, on=on, suffixes=("_a", "_b"))
+    kcol = "k" if match_k else "k_a"
+    for (scen, k), m in m_all.groupby(["scenario", kcol]):
+        ca, cb = m["collision_a"].astype(bool), m["collision_b"].astype(bool)
+        mc = mcnemar(ca, cb)
+        d = m["distance_a"].astype(float) - m["distance_b"].astype(float)
+        try:
+            w = float(wilcoxon(d).pvalue) if np.any(d != 0) else 1.0
+        except ValueError:
+            w = np.nan
+        out.append({"scenario": scen, "k": int(k), "a": name_a, "b": name_b, "n_pairs": len(m),
+                    "coll_a": ca.mean(), "coll_b": cb.mean(), "a_only_crash": mc["n10"], "b_only_crash": mc["n01"],
+                    "mcnemar_p": mc["p"], "dist_diff_mean": float(d.mean()), "wilcoxon_p": w})
+    return pd.DataFrame(out)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--extra", nargs="*", default=[])
+    ap.add_argument("--main-llm", default="qwen38-27b")
+    ap.add_argument("--out", default=str(SUMMARY))
+    a = ap.parse_args(argv)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    df = load_rows(default_paths(a.extra))
+    if df.empty:
+        print("analyze: no rows found")
+        return
+    df["k"] = df["k"].astype(int)
+    df["llm"] = np.where(df["method"] == "dqn", "none", df["llm"])
+
+    cells = df.groupby(["method", "scenario", "k", "llm"]).size().rename("n").reset_index()
+    cells.to_csv(out / "cells_run.csv", index=False)
+
+    main_df = df[(df["llm"] == a.main_llm) | (df["method"] == "dqn")]
+    main_df = main_df[main_df["block"].fillna("").str.startswith("e1") | (main_df["method"] == "dqn")
+                      | main_df["block"].isna()] if "block" in main_df else main_df
+    main = table(main_df, ["method", "scenario", "k"])
+    main.to_csv(out / "main_table.csv", index=False)
+
+    # E2: brake, any model; qwen38 cells at k in {0,2,8} come from E1 (same cells)
+    from natural_k import load as load_lat
+    lat = load_lat().set_index("model")
+    e2 = df[(df["scenario"] == "brake") & (df["llm"] != "none") & df["method"].isin(["llm_only", "hybrid_filtered"])]
+    knat = lat["k_nat"].to_dict()
+    e2 = e2[e2.apply(lambda r: r["k"] in (0, 2, 8) or r["k"] == knat.get(r["llm"], -99), axis=1)]
+    mt = table(e2, ["llm", "method", "k"]) if len(e2) else pd.DataFrame()
+    if len(mt):
+        mt["is_k_nat"] = mt.apply(lambda r: r["k"] == knat.get(r["llm"]), axis=1)
+        for c in ("label", "latency_mean_s", "latency_p90_s", "latency_token_est_s", "k_nat", "k_nat_token_est",
+                  "calls_per_s_at_96"):
+            mt[c] = mt["llm"].map(lat[c])
+        mt = mt.rename(columns={"llm": "model"})
+    mt.to_csv(out / "model_table.csv", index=False)
+
+    E = df[df.llm == a.main_llm]
+    sub = lambda m: E[E.method == m]
+    tests = [paired_tests(sub("hybrid_filtered"), sub("hybrid_unfiltered"), "hybrid_filtered", "hybrid_unfiltered"),
+             paired_tests(sub("hybrid_filtered"), sub("llm_only"), "hybrid_filtered", "llm_only")]
+    dqn_rows = df[df.method == "dqn"]
+    if len(dqn_rows):
+        for m in ("hybrid_filtered", "hybrid_unfiltered", "llm_only"):
+            tests.append(paired_tests(sub(m), dqn_rows, m, "dqn", match_k=False))
+    pt = pd.concat([t for t in tests if len(t)], ignore_index=True) if any(len(t) for t in tests) else pd.DataFrame()
+    pt.to_csv(out / "paired_tests.csv", index=False)
+
+    print(f"analyze: {len(df)} rows -> {out}/main_table.csv ({len(main)} cells), model_table.csv ({len(mt)}), "
+          f"paired_tests.csv ({len(pt)}), cells_run.csv")
+    show = main[["method", "scenario", "k", "n", "collision_rate", "collision_lo", "collision_hi", "distance_mean",
+                 "avg_speed_mean"]].copy()
+    with pd.option_context("display.width", 200, "display.max_rows", 200):
+        print(show.round(3).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

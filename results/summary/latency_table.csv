@@ -1,0 +1,5 @@
+model,label,params,quant,hf_repo,latency_mean_s,latency_p50_s,latency_p90_s,n_timed,tokens_in_mean,tokens_out_mean_all,decode_tok_s,latency_token_est_s,k_nat,k_nat_token_est,calls_per_s_at_96,parse_ok_rate,hit_max_tokens_rate,server_ready_s,job
+qwen38-27b,Qwen3.8-27B,27B dense,FP8,Qwen/Qwen3.8-27B-FP8,21.93,15.73,42.96,8,3303,929,46.0,20.2,22,21,1.17,0.911,0.089,75.0,66985219
+qwen36-35b-a3b,Qwen3.6-35B-A3B,35B MoE (3B active),FP8,Qwen/Qwen3.6-35B-A3B-FP8,2.8,2.17,4.59,8,3291,747,213.9,3.49,3,4,3.11,0.948,0.052,135.0,66985220
+gemma4-31b,Gemma-4-31B,31B dense,FP8 (RedHatAI),RedHatAI/gemma-4-31B-it-FP8-block,14.74,15.1,17.76,8,3348,622,38.2,16.26,15,17,0.81,1.0,0.0,150.0,66985221
+gptoss-120b,gpt-oss-120b,117B MoE (5.1B active),MXFP4,openai/gpt-oss-120b,1.87,1.65,2.66,8,3017,313,171.3,1.82,2,2,5.73,1.0,0.0,135.0,66985830
