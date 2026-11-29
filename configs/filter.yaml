@@ -1,0 +1,17 @@
+# StalenessFilter config (master plan §3.5). Defaults are frozen after tuning on seeds 100-109
+# (scripts/tune_filter.py); never tune on eval seeds 0-29.
+A_max: 2            # age rule: reject if t - query_t > A_max (decision steps)
+TTC_min: 2.0        # ttc rule: reject if predicted TTC to the new lead < TTC_min (s)
+gap_min: 10.0       # ttc rule: ... or any predicted bumper gap (lead, or rear in target lane) < gap_min (m)
+horizon_s: 2.0      # ttc rule look-ahead
+speed_tau_s: 0.6    # ego speed-tracking time constant (highway-env MDPVehicle: KP_A = 1/0.6)
+ttc_exempt_slower: true   # SLOWER is never rejected by the ttc rule (falling back to the base action can't be safer)
+rules: [age, scene, ttc]  # enabled rules, applied in this order; the first failing one is the reason
+
+# Named variants for ablations: cell field filter=<name> overrides the keys above.
+presets:
+  full: {}
+  age_only: {rules: [age]}
+  scene_only: {rules: [scene]}
+  ttc_only: {rules: [ttc]}
+  scene_ttc: {rules: [scene, ttc]}

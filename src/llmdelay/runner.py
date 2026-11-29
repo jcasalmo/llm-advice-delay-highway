@@ -293,8 +293,18 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--slice", default=None, help="i/N")
     ap.add_argument("--csv", default=None, help="also write all rows of --out to this CSV")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="extra cell field, e.g. --set base=idm --set advisor=noisymock --set p_bad=0.3")
     a = ap.parse_args(argv)
-    cells = [{"method": m, "scenario": sc, "seed": s, "k": int(k)}
+    extra = {}
+    for kv in a.set:
+        key, val = kv.split("=", 1)
+        try:
+            val = json.loads(val)
+        except json.JSONDecodeError:
+            pass
+        extra[key] = val
+    cells = [{"method": m, "scenario": sc, "seed": s, "k": int(k), **extra}
              for m in a.method.split(",") for sc in a.scenarios.split(",")
              for s in _parse_seeds(a.seeds) for k in a.k.split(",")]
     run_many(build_policy, cells, Path(a.out), processes=a.processes, threads_per_process=a.threads,
@@ -303,7 +313,8 @@ def main(argv=None):
         df = load_rows(Path(a.out))
         Path(a.csv).parent.mkdir(parents=True, exist_ok=True)
         df.drop(columns=[c for c in ("trace",) if c in df]).to_csv(a.csv, index=False)
-        print(df.groupby(["method", "scenario"])[["collision", "distance", "avg_speed"]].mean())
+        keys = ["method", "scenario"] + (["k"] if df["k"].nunique() > 1 else [])
+        print(df.groupby(keys)[["collision", "distance", "avg_speed"]].mean().round(3).to_string())
 
 
 if __name__ == "__main__":
