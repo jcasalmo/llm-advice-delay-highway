@@ -28,19 +28,22 @@ TRAIN_SEED0 = 10_000
 class MixedScenarioEnv(gym.Wrapper):
     """Resamples the scenario and the training seed at every reset."""
 
-    def __init__(self, rank: int, n_envs: int, obs: str, seed_offset: int = 0):
+    def __init__(self, rank: int, n_envs: int, obs: str, seed_offset: int = 0, reward: dict | None = None):
         from llmdelay.env import make_env
 
         self.rank, self.n_envs, self.obs = rank, n_envs, obs
         self.rng = np.random.default_rng([rank, seed_offset, 535])
         self.episode = 0
         self.seed_offset = seed_offset
+        self.reward = reward or {}
         super().__init__(make_env("dense", TRAIN_SEED0, obs=obs))
         self.scenario = "dense"
 
     def reset(self, *, seed=None, options=None):
         self.scenario = str(self.rng.choice(SCENARIOS))
         self.env.reconfigure(self.scenario, self.obs)
+        if self.reward:  # training-only reward shaping (evaluation never looks at rewards)
+            self.env.unwrapped.configure(self.reward)
         s = TRAIN_SEED0 + self.seed_offset + self.episode * self.n_envs + self.rank
         self.episode += 1
         return self.env.reset(seed=s)
@@ -52,10 +55,10 @@ class MixedScenarioEnv(gym.Wrapper):
         return obs, r, term, trunc, info
 
 
-def _make(rank, n_envs, obs, monitor_dir, seed_offset):
+def _make(rank, n_envs, obs, monitor_dir, seed_offset, reward=None):
     def thunk():
         from stable_baselines3.common.monitor import Monitor
-        env = MixedScenarioEnv(rank, n_envs, obs, seed_offset)
+        env = MixedScenarioEnv(rank, n_envs, obs, seed_offset, reward)
         return Monitor(env, str(monitor_dir / f"rank{rank}"), info_keywords=("scenario", "crashed"))
     return thunk
 
@@ -77,7 +80,16 @@ def main():
                     help="-1 = n_envs (one update per env step, like the single-env docs example)")
     ap.add_argument("--resume", default=None, help="continue from a saved model zip")
     ap.add_argument("--seed-offset", type=int, default=0)
+    ap.add_argument("--collision-reward", type=float, default=None, help="override highway-env collision_reward (default -1)")
+    ap.add_argument("--high-speed-reward", type=float, default=None, help="override high_speed_reward (default 0.4)")
+    ap.add_argument("--resume-eps", type=float, default=None,
+                    help="with --resume: start epsilon, decayed linearly to --exploration-final over --exploration-fraction")
     a = ap.parse_args()
+    reward = {}
+    if a.collision_reward is not None:
+        reward["collision_reward"] = a.collision_reward
+    if a.high_speed_reward is not None:
+        reward["high_speed_reward"] = a.high_speed_reward
 
     import torch
     from stable_baselines3 import DQN
@@ -89,7 +101,7 @@ def main():
     mon_dir = ROOT / "results" / "raw" / "dqn" / a.run
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     mon_dir.mkdir(parents=True, exist_ok=True)
-    venv = SubprocVecEnv([_make(i, a.n_envs, a.obs, mon_dir, a.seed_offset) for i in range(a.n_envs)],
+    venv = SubprocVecEnv([_make(i, a.n_envs, a.obs, mon_dir, a.seed_offset, reward) for i in range(a.n_envs)],
                          start_method="spawn")
     grad_steps = a.n_envs if a.gradient_steps == -1 else a.gradient_steps
     policy = "CnnPolicy" if a.obs == "image" else "MlpPolicy"
@@ -101,12 +113,20 @@ def main():
         hp["policy_kwargs"] = dict(net_arch=[256, 256])
     if a.resume:
         model = DQN.load(a.resume, env=venv, device=device, tensorboard_log=str(ROOT / "results/raw/tb"))
-        eps = a.exploration_final
-        model.exploration_schedule = lambda _progress: eps  # continue at the final epsilon
+        eps0, eps1, frac = (a.resume_eps if a.resume_eps is not None else a.exploration_final,
+                            a.exploration_final, a.exploration_fraction)
+        # decay over the NEW steps only (SB3's progress counts the parent run's steps too)
+        start, n_new = int(model.num_timesteps), a.steps
+        model.exploration_schedule = lambda _pr: eps1 + (eps0 - eps1) * max(
+            0.0, 1 - (model.num_timesteps - start) / (frac * n_new))
+        model.gamma = a.gamma
+        model.learning_rate = a.lr
+        model.lr_schedule = lambda _pr: a.lr
     else:
         model = DQN(policy, venv, verbose=1, device=device, seed=TRAIN_SEED0 + a.seed_offset,
                     tensorboard_log=str(ROOT / "results/raw/tb"), **hp)
-    meta = dict(vars(a), device=device, policy=policy, hyperparameters=hp, started=time.ctime())
+    meta = dict(vars(a), device=device, policy=policy, hyperparameters=hp, reward_overrides=reward,
+                started=time.ctime())
     (ckpt_dir / "train_meta.json").write_text(json.dumps(meta, indent=2, default=str))
     cb = CheckpointCallback(save_freq=max(10_000 // a.n_envs, 1), save_path=str(ckpt_dir), name_prefix="ckpt")
     t0 = time.time()
