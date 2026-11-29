@@ -172,6 +172,7 @@ def _run_cell(policy_factory, cell: dict, env_lock, trace: bool) -> dict:
         if not k.startswith("_") and k != "key" and k not in row:
             row[k] = v
     row["cell_key"] = cell_key(cell)
+    row["worker_pid"] = os.getpid()
     return row
 
 
@@ -186,10 +187,11 @@ def _worker(policy_factory, task_q, result_q, threads: int, trace: bool, worker_
     env_lock = threading.Lock()
 
     def loop():
+        # Blocking get + one None sentinel per worker thread. (get_nowait() raises Empty whenever
+        # another process holds the queue's read lock, even with cells left, so workers quit early.)
         while True:
-            try:
-                cell = task_q.get_nowait()
-            except queue.Empty:
+            cell = task_q.get()
+            if cell is None:
                 return
             try:
                 result_q.put(("ok", _run_cell(policy_factory, cell, env_lock, trace)))
@@ -223,10 +225,12 @@ def run_many(policy_factory: Callable[[dict], object], cells: Iterable[dict], ou
         return out_path
     ctx = mp.get_context("spawn")
     task_q, result_q = ctx.Queue(), ctx.Queue()
-    for c in todo:
-        task_q.put(c)
     processes = max(1, min(processes, len(todo)))
     threads = max(1, min(threads_per_process, -(-len(todo) // processes)))
+    for c in todo:
+        task_q.put(c)
+    for _ in range(processes * threads):
+        task_q.put(None)  # one stop sentinel per worker thread
     procs = [ctx.Process(target=_worker, args=(policy_factory, task_q, result_q, threads, trace,
                                                worker_init), daemon=True) for _ in range(processes)]
     for p in procs:

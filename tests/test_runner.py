@@ -41,6 +41,16 @@ def test_run_many_resumes(tmp_path):
     assert len(rows) == 3 and len({r["cell_key"] for r in rows}) == 3
 
 
+def test_all_worker_processes_take_cells(tmp_path):
+    """Regression: workers used get_nowait() and could quit while cells were left (B, job 66985406)."""
+    out = tmp_path / "rows.jsonl"
+    cells = [{"method": "idm", "scenario": "dense", "seed": s, "k": -1} for s in range(12)]
+    run_many(build_policy, cells, out, processes=4, threads_per_process=1, progress=False)
+    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    assert len(rows) == 12
+    assert len({r["worker_pid"] for r in rows}) >= 3
+
+
 def test_threads_match_serial(tmp_path):
     """Episodes run 2 threads x 1 process give the same rows as serial runs."""
     out = tmp_path / "rows.jsonl"
