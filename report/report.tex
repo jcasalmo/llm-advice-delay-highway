@@ -1,0 +1,379 @@
+% Team 4 final report -- ROB 535 / NAVARCH 565, Fall 2026.
+% IEEE conference format, <= 4 pages + references.  Build: `make` (latexmk -pdf report.tex).
+%
+% PHASE 1 DRAFT: all text that does not depend on results is written; every result is a
+% \res{...} placeholder (yellow) or a grey figure box.  Never type numbers by hand: they come
+% from results/summary/main_table.csv via scripts/table_to_tex.py -> tables/*.tex (phase 2).
+% \todo{...} (red) marks details to confirm against the code.
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+% ---- phase-1 placeholders ----
+\newcommand{\res}[1]{\colorbox{yellow!45}{\scriptsize\textsf{RESULT: #1}}}
+\newcommand{\resq}{\colorbox{yellow!45}{\scriptsize\textsf{?}}}
+\newcommand{\todo}[1]{\textcolor{red}{\scriptsize[TODO: #1]}}
+% \figbox{file}{width}{height}{label}: include figures/<file> (or ../figures/<file>) if present,
+% otherwise draw a grey placeholder of the planned size.
+\newcommand{\figbox}[4]{%
+  \IfFileExists{figures/#1}{\includegraphics[width=#2]{figures/#1}}{%
+  \IfFileExists{../figures/#1}{\includegraphics[width=#2]{../figures/#1}}{%
+  \fcolorbox{black!40}{black!6}{\parbox[c][#3][c]{\dimexpr#2-2\fboxsep-2\fboxrule}{\centering
+     \small\textsf{\textcolor{black!60}{#4}}\\[2pt]\scriptsize\textsf{\textcolor{black!50}{pending: figures/\detokenize{#1}}}}}}}}
+\newcommand{\kset}{\{0,1,2,4,8,16\}}
+\newcommand{\amax}{A_{\max}}
+\newcommand{\ttcmin}{\mathrm{TTC}_{\min}}
+\newcommand{\gmin}{g_{\min}}
+
+\begin{document}
+
+\title{When Should a Self-Driving Car Ask an LLM?\\
+\large Delayed Language-Model Advice for a Learned Highway Driver}
+
+\author{\IEEEauthorblockN{Julio Casal, Vijay Ravi, Hansheng Liu}
+\IEEEauthorblockA{Team 4, ROB 535 / NAVARCH 565, University of Michigan, Ann Arbor, MI, USA\\
+Code: \url{https://github.com/TBD} \todo{repo URL}}}
+
+\maketitle
+
+\begin{abstract}
+Large language model (LLM) drivers can reason about traffic in natural language, but they are
+slow: in our setup a single answer from an open 27B-parameter model takes about 20\,s on one
+GPU, while the car decides once per second. We ask how much such delayed advice hurts and
+whether discarding stale advice recovers its value. In highway-env, a CNN-DQN drives at every
+step while a DiLu-style LLM advises asynchronously; advice computed from the scene at step $t$
+is applied at step $t+k$. A staleness filter rejects advice that is too old, was written for a
+scene that has since changed, or fails a time-to-collision check. We compare four drivers (DQN
+only, LLM only, an unfiltered and a filtered hybrid) over $k\in\kset$ steps, three traffic
+scenarios and 30 paired seeds, and four open LLMs at their measured latencies.
+\res{delay finding (H1)} \res{filter finding (H2)} \res{model finding (E2)}
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+LLM-based drivers such as DiLu~\cite{wen2024dilu} and HighwayLLM~\cite{yildirim2025highwayllm}
+describe the scene in words, recall similar past situations and reason step by step before
+choosing a maneuver. This brings common-sense knowledge and an explanation for every decision,
+which a reinforcement-learning (RL) controller trained on reward alone does not offer. The
+price is latency. A DiLu-style prompt of about 3\,k tokens and an answer of about 1\,k tokens
+took 20--22\,s per request with a 27B-parameter model on a single RTX Pro 6000 GPU in our
+benchmark, while a highway driver must act every second. By the time the advice arrives, the
+car it was written for has moved on.
+
+Fast--slow systems accept this by running the LLM asynchronously next to a real-time
+controller~\cite{chen2024asyncdriver,zhang2025adadrive,xu2025fastslow}. They show that slow
+guidance can help, but they evaluate at the latency of their own setup. How quickly advice
+loses its value as it ages, and whether stale advice should be discarded, remains largely
+unexplored. We study it directly:
+\emph{how does delayed LLM advice affect the safety and efficiency of an autonomous vehicle,
+and can filtering out outdated recommendations recover its value?}
+
+We pair a CNN-DQN~\cite{mnih2015dqn}, which acts every step, with a DiLu-style LLM whose advice
+arrives a controlled $k$ decision steps late, and add a filter that checks each piece of advice
+for age, scene change and safety before it is used. Our contributions are:
+\begin{itemize}
+  \item a controlled delay study of four drivers (DQN only, LLM only, unfiltered hybrid,
+        filtered hybrid) for $k\in\kset$ steps in three highway scenarios with 30 paired seeds;
+  \item a staleness filter that combines an age limit, a scene-change test and a
+        time-to-collision (TTC) check, with every rejection logged by reason;
+  \item a comparison of four open LLMs, each run at its measured single-GPU latency, which asks
+        whether a smarter but slower model is worth its delay.
+\end{itemize}
+The code, configurations, seeds and cached LLM answers that reproduce every number are public.
+
+% =====================================================================
+\section{Related Work}
+\textbf{LLM driving agents.} DiLu~\cite{wen2024dilu} drives in highway-env with a
+reasoning module that prompts an LLM with a text description of the scene and few-shot
+examples retrieved from a memory of past decisions, and a reflection module that adds
+corrected experiences to that memory. HighwayLLM~\cite{yildirim2025highwayllm} combines an RL
+agent with a language model for decision-making and navigation on highways. Both treat the
+LLM as if it answered instantly in simulation time.
+
+\textbf{Fast--slow and asynchronous designs.} AsyncDriver~\cite{chen2024asyncdriver} decouples
+the inference rates of an LLM and a real-time planner, so the planner keeps running on the
+LLM's most recent guidance. AdaDrive~\cite{zhang2025adadrive} learns when to call the LLM and
+how much of its output to use in a slow--fast system for language-grounded driving.
+Xu~\emph{et al.}~\cite{xu2025fastslow} let an LLM turn human instructions into guidance for a
+fast RL policy. These systems are designed to work around latency; we instead measure how
+the value of advice changes with its age, and test an explicit rule for discarding it.
+
+\textbf{RL for highway driving.} DQN~\cite{mnih2015dqn} with a convolutional network on
+stacked image frames is a standard baseline in highway-env~\cite{highway-env}, which we
+use through Stable-Baselines3~\cite{raffin2021sb3}.
+
+% =====================================================================
+\section{Method}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.86\textwidth]{figures/fig_system.pdf}
+  \caption{System overview. The CNN-DQN acts at every decision step (1\,Hz). The LLM is queried
+  asynchronously with one query in flight; its advice, computed from snapshot $S_{t_q}$, arrives
+  $k$ steps later. In the filtered hybrid, the filter compares the query-time snapshot with
+  the current one and rejects stale or unsafe advice; accepted advice replaces the DQN's action
+  on its arrival step.}
+  \label{fig:system}
+\end{figure*}
+
+\subsection{Setting and drivers}
+The ego vehicle drives on a four-lane highway in highway-env~\cite{highway-env} and chooses
+one of five meta-actions every second: $\mathcal{A}=\{$lane left, idle, lane right, faster,
+slower$\}$. ``Faster'' and ``slower'' step the target speed through a fixed set of speeds, and
+``idle'' keeps the current lane and target speed. Every driver uses the same action set, so
+LLM advice can directly replace a DQN action. We compare four drivers (Fig.~\ref{fig:system}):
+\begin{itemize}
+  \item \textbf{DQN only}: the CNN-DQN $\pi_D$ picks $a^{D}_t$ from four stacked grayscale
+        frames at every step.
+  \item \textbf{LLM only}: the LLM $\pi_L$ alone, subject to the delay (Sec.~\ref{sec:delay}).
+  \item \textbf{Unfiltered hybrid}: $\pi_D$ acts at every step; arriving advice replaces its
+        action.
+  \item \textbf{Filtered hybrid}: the same, but arriving advice must pass the filter
+        (Sec.~\ref{sec:filter}).
+\end{itemize}
+
+\subsection{LLM advisor}
+We port DiLu's few-shot decision prompt~\cite{wen2024dilu} to any OpenAI-compatible endpoint.
+The scene is turned into DiLu's text description (lanes, the ego state, and the position and
+speed of nearby vehicles, with the actions available). The three most similar of DiLu's 20
+released memories are retrieved by cosine similarity and added as few-shot examples, and the
+model reasons step by step before writing its decision after a \texttt{\#\#\#\#} delimiter.
+We take the last such decision in the reply, fall back to DiLu's format-check prompt, and use
+``idle'' if both fail (logged as a parse failure). Unlike DiLu, which used an API embedding
+model, retrieval uses the local \texttt{bge-small-en-v1.5} embedding~\cite{xiao2023cpack}, so
+no run depends on an external service. The reflection module is not used: the memory is fixed
+during evaluation. Decoding is greedy (temperature 0, at most 2000 output tokens, thinking
+mode off), and every answer is cached on disk by a hash of the model and prompt, so any run can
+be replayed offline.
+
+\subsection{Delay model}\label{sec:delay}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/fig_timeline.pdf}
+  \caption{Delay timeline. A query sent with the scene $S_t$ returns advice at step $t+k$, after
+  the DQN has acted $k$ times. The next query is sent at once with the scene $S_{t+k}$.}
+  \label{fig:timeline}
+\end{figure}
+Advice computed from the snapshot $S_{t_q}$ at query step $t_q$ becomes available at step
+$t_q+k$ (Fig.~\ref{fig:timeline}). At most one query is in flight: when advice arrives, the
+next query is sent immediately with the current scene, so queries go out at steps
+$0, k, 2k, \dots$ For $k=0$ the LLM is queried and answers within the same step, once per step.
+The delay is \emph{simulated}: the simulator waits for the server, then releases the answer
+exactly $k$ steps later. Results are therefore deterministic given the cached answers, and a
+step of delay means one second of driving at 1\,Hz.
+
+\textbf{Hybrid rule.} Let $\alpha_t$ be the advice that arrives at step $t$, if any. The hybrid
+applies
+\begin{equation}
+  a_t = \begin{cases}
+    \alpha_t & \text{if } \alpha_t \text{ exists and } F(\alpha_t, S_{t_q}, S_t)=1,\\
+    a^{D}_t & \text{otherwise,}
+  \end{cases}
+\end{equation}
+where $F=1$ means the filter accepts and the unfiltered hybrid uses $F\equiv1$. Advice acts only on its arrival step;
+it is not held as a plan. At $k=0$ the unfiltered hybrid therefore equals the LLM-only driver.
+
+\textbf{LLM-only hold behavior.} Between arrivals, the LLM-only driver sends ``idle'', which
+keeps the current lane and target speed. This models a slow planner whose last decision keeps
+running. Repeating the last action instead would repeat lane changes and speed steps the LLM
+asked for only once.
+
+\subsection{Staleness filter}\label{sec:filter}
+Each piece of arriving advice $\alpha$, queried at $t_q$ and arriving at $t$, is checked by
+three rules in order; the first rule that fails is logged as the reason, and the DQN acts
+instead. We also record which rules \emph{would} have failed, to measure their overlap.
+
+\textbf{Age.} Reject if $t - t_q > \amax$. With $\amax = 2$\,steps
+\todo{final value, tuned on seeds 100--109}, this rule alone rejects all advice for $k\ge3$; the
+ablation separates it from the other two rules.
+
+\textbf{Scene change.} Let $\ell_e(S)$ be the ego lane and $\mathrm{lead}(S,\ell)$ the
+identity of the nearest vehicle ahead of the ego in lane $\ell$. Reject if
+$\ell_e(S_t)\ne\ell_e(S_{t_q})$ or $\mathrm{lead}(S_t,\ell_e)\ne\mathrm{lead}(S_{t_q},\ell_e)$.
+For a lane change to lane $\ell'$, also reject if the nearest vehicle ahead or behind in
+$\ell'$ is a different vehicle than at query time.
+
+\textbf{Safety (TTC).} Using the ground-truth state $S_t$, we roll the scene forward over a
+horizon $H=2$\,s. The ego moves to the lane $\ell'$ that $\alpha$ leads to; its target speed
+$v^{*}$ is the next higher (``faster''), next lower (``slower'') or same entry of the
+target-speed set, and its speed follows $\dot v_e = (v^{*}-v_e)/\tau_v$ with $\tau_v=0.6$\,s,
+the response time of highway-env's speed controller. All other vehicles keep constant velocity.
+Let $f$ and $r$ be the nearest vehicles ahead of and behind the ego in $\ell'$ at step $t$, and
+$\hat x$, $\hat v$ the predicted positions and speeds at the end of the horizon. With vehicle
+length $L=5$\,m, the gaps and times to collision are
+\begin{align}
+  g_f &= \hat x_f - \hat x_e - L, & \mathrm{TTC}_f &= \frac{g_f}{\hat v_e - v_f},\\
+  g_r &= \hat x_e - \hat x_r - L, & \mathrm{TTC}_r &= \frac{g_r}{v_r - \hat v_e},
+\end{align}
+where a TTC is $\infty$ when the vehicles are not closing in, and the rear vehicle is checked
+only for lane changes. The advice is rejected if
+\begin{equation}
+  \min(\mathrm{TTC}_f, \mathrm{TTC}_r) < \ttcmin \quad\text{or}\quad \min(g_f, g_r) < \gmin ,
+\end{equation}
+with $\ttcmin = 2$\,s and $\gmin = 10$\,m. ``Slower'' is exempt from this rule: falling back to
+the DQN cannot be more conservative than braking. \todo{re-check against filter.py and
+configs/filter.yaml after tuning}
+
+% =====================================================================
+\section{Experimental Setup}
+\textbf{Simulator.} highway-env \todo{version}, \texttt{highway-v0} with four lanes, one decision
+per second (simulation at 15\,Hz) and 40-step episodes that end early on a collision. The ego
+target speeds are DiLu's nine values from 5 to 32\,m/s, so the car can brake hard. One
+environment factory builds every driver's environment, so all drivers face the same traffic
+for the same seed. The three scenarios (Table~\ref{tab:scenarios}) use the same road, so one
+DQN covers all of them.
+
+\begin{table}[t]
+\centering
+\caption{Scenarios (all on \texttt{highway-v0}, four lanes, 40\,s).}
+\label{tab:scenarios}
+\footnotesize
+\begin{tabular}{@{}lccp{3.3cm}@{}}
+\toprule
+Scenario & Veh. & Density & Traffic \\
+\midrule
+Dense & 30 & 2.0 & IDM drivers \\
+Sudden braking & 20 & 1.5 & IDM; at a random step in $[8,15]$ the lead brakes to 5\,m/s at $-6$\,m/s$^2$ for 3\,s \\
+Aggressive & 25 & 1.0 & aggressive drivers \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{DQN.} Stable-Baselines3~\cite{raffin2021sb3} DQN with the Nature-CNN
+policy~\cite{mnih2015dqn} on four stacked $128\times64$ grayscale frames, with the highway-env
+image-observation hyperparameters (learning rate $5\times10^{-4}$, buffer 15\,000, batch 32,
+$\gamma=0.8$, target update every 50 steps, exploration over the first 70\% of training).
+It is trained on a random mix of the three scenarios with seeds $\ge 10\,000$
+\todo{training steps, wall time, final hyperparameters from STATUS.md}.
+
+\textbf{LLMs.} All models are open-weight and served with vLLM~\cite{kwon2023vllm} 0.34 on one
+NVIDIA RTX Pro 6000 (96\,GB) on U-M's Great Lakes cluster (Table~\ref{tab:models}). The main
+grid uses Qwen3.8-27B~\cite{qwen38}. The simulator runs in the same job and keeps at least 96
+episodes in flight to use the server's batching. Latency is measured separately with one
+request at a time, and each model's natural delay is $k_{\mathrm{nat}}=\lceil\text{latency}
+\times 1\,\text{Hz}\rceil$.
+
+\begin{table}[t]
+\centering
+\caption{LLMs compared (E2). Latency: one request at a time on the RTX Pro 6000.}
+\label{tab:models}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Model & Params (active) & Weights & Latency (s) & $k_{\mathrm{nat}}$ \\
+\midrule
+Qwen3.8-27B~\cite{qwen38} & 27B & FP8 & \resq & \resq \\
+Qwen3.6-35B-A3B~\cite{qwen36_35b_a3b} & 35B (3B) & FP8 & \resq & \resq \\
+Gemma 4 31B~\cite{gemma4} & 31B & \resq & \resq & \resq \\
+gpt-oss-120b~\cite{gptoss2025} & 117B (5.1B) & MXFP4 & \resq & \resq \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Experiments.} \emph{E1 (main grid)}: 4 drivers $\times$ $k\in\kset$ $\times$ 3
+scenarios $\times$ 30 seeds with Qwen3.8-27B. The DQN does not depend on $k$ and runs once per
+scenario. \emph{E2 (model comparison)}: the four LLMs $\times$ \{LLM only, filtered hybrid\}
+$\times$ $k\in\{0,2,8,k_{\mathrm{nat}}\}$ on the sudden-braking scenario, 30 seeds. Evaluation
+uses seeds 0--29 for every cell, filter thresholds are tuned on seeds 100--109 only, and the
+DQN is trained on seeds $\ge 10\,000$. \todo{cells actually run, if reduced}
+
+\textbf{Metrics.} Per episode: collision, distance traveled, mean speed, minimum TTC, LLM
+calls and tokens, parse failures, and advice applied, overriding the DQN, or rejected (by
+reason). We report collision rates with Wilson 95\% intervals, means with 95\% bootstrap
+intervals (2\,000 resamples), and compare the filtered and unfiltered hybrids on the same seeds
+with McNemar's test. \todo{GPU-hours used}
+
+% =====================================================================
+\section{Results}
+\begin{figure}[t]
+  \centering
+  \figbox{F1.pdf}{\columnwidth}{1.9in}{F1: collision rate vs delay $k$ (one panel per scenario)}
+  \caption{Collision rate vs.\ delay $k$ for each driver, with Wilson 95\% intervals; the
+  dashed line is the DQN alone. \res{one-sentence reading}}
+  \label{fig:f1}
+\end{figure}
+
+\subsection{Effect of delay (H1)}
+\res{2--3 sentences from FINDINGS.md} How the LLM-only driver and the unfiltered hybrid change
+with $k$ in each scenario (Fig.~\ref{fig:f1}, Table~\ref{tab:main}).
+
+\begin{table}[t]
+\centering
+\caption{Main results (E1, Qwen3.8-27B, 30 seeds per cell). Generated from
+\texttt{main\_table.csv}.}
+\label{tab:main}
+\footnotesize
+\IfFileExists{tables/main.tex}{\input{tables/main.tex}}{%
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Scenario & Driver & Coll.\ \% ($k{=}0/2/8/16$) & Dist.\ (m) & Speed (m/s) \\
+\midrule
+\multicolumn{5}{c}{\res{tables/main.tex}} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Does the filter help? (H2)}
+\res{filter vs.\ unfiltered and DQN} Paired McNemar tests; which rules fire as $k$ grows
+(Fig.~\ref{fig:f4}).
+
+\begin{figure}[t]
+  \centering
+  \figbox{F4.pdf}{\columnwidth}{1.5in}{F4: filter rejections by reason vs $k$}
+  \caption{Share of arriving advice rejected by each rule, and applied, vs.\ delay.}
+  \label{fig:f4}
+\end{figure}
+
+\subsection{Model comparison (E2)}
+\res{F7 reading} Is a smarter but slower model worth it at its real latency
+(Fig.~\ref{fig:f7}, Table~\ref{tab:models})?
+
+\begin{figure}[t]
+  \centering
+  \figbox{F7.pdf}{\columnwidth}{1.7in}{F7: collision rate vs measured latency, per model}
+  \caption{Sudden braking: each model at $k=0$ (``if it were instant'') and at its natural delay
+  $k_{\mathrm{nat}}$, for the LLM-only driver and the filtered hybrid.}
+  \label{fig:f7}
+\end{figure}
+
+\subsection{Failure case}
+\res{F6 episode narrative} (stale advice crashes the unfiltered hybrid; the filtered one survives).
+
+\begin{figure}[t]
+  \centering
+  \figbox{F6.pdf}{\columnwidth}{1.3in}{F6: one episode, unfiltered vs filtered hybrid}
+  \caption{\res{caption}}
+  \label{fig:f6}
+\end{figure}
+
+\todo{filter ablation (age only / scene only / TTC only), if run}
+
+% =====================================================================
+\section{Discussion and Limitations}
+\res{discussion} When is LLM advice worth asking for?
+\todo{strengths}
+Limitations to discuss: the delay is simulated (the car never waits for the server, and real
+latency varies with load); the scenarios are highway-only; E1 uses one LLM; the hybrids'
+results depend on the DQN's quality; the LLM-only driver holds lane and speed between answers;
+DiLu's reflection module is not used. \todo{future work}
+
+% =====================================================================
+\section{Conclusion}
+\res{3--4 sentences}
+
+\section*{Acknowledgment}
+We used U-M's Great Lakes cluster through the course account. DiLu's memories are used under
+the Apache-2.0 license. Generative AI tools were used to help write code and text, as the
+course policy allows; the authors checked all results.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

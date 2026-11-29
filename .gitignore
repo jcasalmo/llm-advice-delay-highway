@@ -11,3 +11,15 @@ models/ckpt/
 .DS_Store
 *.egg-info/
 third_party/dilu_src/
+
+# Coordination notes (local only), course-provided poster templates, LaTeX build files
+plans/
+poster/templates/
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.bbl
+*.blg
+*.out
+*.synctex.gz

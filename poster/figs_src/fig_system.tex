@@ -1,0 +1,61 @@
+% System diagram: CNN-DQN acts every step; DiLu-style LLM queried asynchronously;
+% advice arrives k steps later; filter (age / scene change / TTC) -> hybrid rule -> action.
+% Build: latexmk -pdf fig_system.tex  (Makefile in poster/ copies the PDF to poster/fig_system.pdf)
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage{amsmath}
+\usepackage[scaled=0.92]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{sansmath}\sansmath
+\usetikzlibrary{positioning,arrows.meta,fit,calc,backgrounds}
+\input{figstyle.tex}
+
+\begin{document}
+\begin{tikzpicture}[font=\normalsize, node distance=4mm and 6mm]
+
+  % ---- simulator (left, spans both rows) ----
+  \node[blk, fill=umblue, text=white, minimum height=40mm, text width=21mm] (env)
+       {\mbox{highway-env}\\[2pt]\small scene\\at step $t$};
+
+  % ---- fast path (top row) ----
+  \node[blk, fill=fastfill, draw=fastline, right=9mm of env.north east, anchor=north west,
+        yshift=-1mm, text width=26mm] (dqn)
+       {\textbf{CNN-DQN}\\\small grayscale $128{\times}64{\times}4$};
+  \node[lbl, above=0.5mm of dqn, text=fastline] {\textbf{fast}: every step, 1\,Hz};
+
+  % ---- slow path (bottom row) ----
+  \node[blk, fill=slowfill, draw=slowline, right=9mm of env.south east, anchor=south west,
+        yshift=1mm, text width=26mm] (llm)
+       {\textbf{DiLu LLM}\\\small text scene, memories, CoT};
+  \node[lbl, below=0.5mm of llm, text=slowline] {\textbf{slow}: async, 1 query in flight};
+
+  \node[blk, fill=delayfill, draw=delayline, right=6mm of llm, text width=12mm] (delay)
+       {\textbf{delay}\\$+k$ steps};
+
+  \node[blk, fill=filtfill, draw=filtline, right=6mm of delay, align=left] (filt)
+       {\textbf{filter}: reject if\\[1pt]\small
+        \textcolor{filtline}{\textbullet}\ age $t-t_q>A_{\max}$\\\small
+        \textcolor{filtline}{\textbullet}\ scene changed\\\small
+        \textcolor{filtline}{\textbullet}\ TTC or gap unsafe};
+
+  % ---- hybrid rule (right, spans both rows) ----
+  \node[blk, fill=umblue, text=white, minimum height=40mm, text width=21mm,
+        right=11mm of filt.east |- env.center, anchor=west] (arb)
+       {\textbf{hybrid rule}\\[3pt]\small accepted advice replaces $a^{\mathrm{DQN}}_t$ on its arrival step; otherwise DQN acts};
+
+  % ---- arrows ----
+  \draw[flow] (env.east |- dqn) -- node[lbl, above]{image} (dqn);
+  \draw[flow] (env.east |- llm) -- node[lbl, above]{text} (llm);
+  \draw[flow, fastline] (dqn) -- node[lbl, above, pos=0.5]{$a^{\mathrm{DQN}}_t$} (arb.west |- dqn);
+  \draw[flow, slowline] (llm) -- node[lbl, above]{$a^{\mathrm{LLM}}_{t_q}$} (delay);
+  \draw[flow, slowline] (delay) -- (filt);
+  \draw[flow, filtline] (filt.east) -- node[lbl, above]{accept} (arb.west |- filt.east);
+
+  % ground-truth snapshots to the filter
+  \draw[flow, dashed, gray] ($(env.south)+(0,0)$) -- ++(0,-5.5mm) -| node[lbl, pos=0.25, below]
+       {ground-truth snapshots $S_{t_q}$ (query) and $S_{t}$ (arrival)} (filt.south);
+
+  % action back to the simulator
+  \draw[flow, very thick, umblue] (arb.north) -- ++(0,5.5mm) -| node[lbl, pos=0.25, above]
+       {action $a_t\in\{\text{left},\ \text{idle},\ \text{right},\ \text{faster},\ \text{slower}\}$} (env.north);
+\end{tikzpicture}
+\end{document}

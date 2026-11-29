@@ -1,0 +1,48 @@
+% Delay timeline: the LLM is queried with the scene at step t; its advice arrives at t+k,
+% when the scene has moved on. The DQN acts at every step meanwhile.
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage{amsmath}
+\usepackage[scaled=0.92]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{sansmath}\sansmath
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing}
+\input{figstyle.tex}
+
+\begin{document}
+\begin{tikzpicture}[font=\small, x=13mm, y=8mm]
+  % row labels
+  \node[anchor=east, text=slowline, font=\small\bfseries] at (-0.35,1.8) {LLM};
+  \node[anchor=east, text=fastline, font=\small\bfseries] at (-0.35,0.9) {DQN};
+  \node[anchor=east, font=\small\bfseries] at (-0.35,0) {step};
+
+  % time axis
+  \draw[-{Stealth[length=2mm]}, line width=0.8pt] (-0.2,0) -- (5.55,0);
+  \foreach \x/\l in {0/$t$, 1/$t{+}1$, 2/$t{+}2$, 3/$\cdots$, 4/$t{+}k$, 5/$t{+}k{+}1$} {
+    \draw[line width=0.8pt] (\x,0.1) -- (\x,-0.1);
+    \node[below=1pt, font=\footnotesize] at (\x,-0.1) {\l};
+    \draw[gray!45, densely dotted] (\x,0.1) -- (\x,1.55);
+  }
+
+  % DQN acts every step
+  \foreach \x in {0,1,2,3,4,5} { \fill[fastline] (\x,0.9) circle (1.1mm); }
+  \draw[filtline, line width=1pt] (4,0.9) circle (2.0mm);
+  \node[font=\scriptsize, text=fastline, anchor=west] at (5.12,0.9) {acts every step};
+
+  % LLM query in flight
+  \fill[slowfill, draw=slowline, line width=0.7pt, rounded corners=1.5pt] (0,1.58) rectangle (4,2.02);
+  \node[font=\footnotesize, text=slowline] at (2,1.8) {inference on scene $S_t$ takes $k$ steps};
+  \fill[slowfill!50, draw=slowline!60, dashed, rounded corners=1.5pt] (4,1.58) rectangle (5.55,2.02);
+  \node[font=\scriptsize, text=slowline!80] at (4.78,1.8) {next query, $S_{t+k}$};
+
+  % query and arrival markers
+  \draw[-{Stealth[length=2mm]}, slowline, line width=0.9pt] (0,2.55) -- (0,2.05);
+  \node[font=\scriptsize, anchor=south, align=center] at (0,2.55) {query sent\\with $S_t$};
+  \draw[-{Stealth[length=2mm]}, filtline, line width=1.1pt] (4,1.55) -- (4,1.15);
+  \node[font=\scriptsize, text=filtline, anchor=south, align=center] at (4,2.05)
+       {advice arrives at $t{+}k$: filter,\\then replace $a^{\mathrm{DQN}}_{t+k}$ or drop};
+
+  % brace for k
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}, line width=0.7pt]
+       (0,-0.62) -- node[below=4pt, font=\footnotesize] {delay $k$ steps ($k$ s at 1\,Hz)} (4,-0.62);
+\end{tikzpicture}
+\end{document}

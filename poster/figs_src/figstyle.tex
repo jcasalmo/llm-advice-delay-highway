@@ -1,0 +1,17 @@
+% Shared colours and styles for the poster/report TikZ figures.
+% U-M brand: blue #00274C, maize #FFCB05. Path colours are colour-blind safe (Okabe-Ito).
+\definecolor{umblue}{HTML}{00274C}
+\definecolor{ummaize}{HTML}{FFCB05}
+\definecolor{fastline}{HTML}{0072B2}   % DQN / fast path (blue)
+\definecolor{fastfill}{HTML}{DCEBF6}
+\definecolor{slowline}{HTML}{D55E00}   % LLM / slow path (vermilion)
+\definecolor{slowfill}{HTML}{FBE3D3}
+\definecolor{delayline}{HTML}{7F7F7F}
+\definecolor{delayfill}{HTML}{EFEFEF}
+\definecolor{filtline}{HTML}{009E73}   % filter (green)
+\definecolor{filtfill}{HTML}{D6F0E7}
+\tikzset{
+  blk/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=13mm, line width=0.7pt},
+  lbl/.style={font=\footnotesize, inner sep=1.5pt, align=center},
+  flow/.style={-{Stealth[length=2.2mm]}, line width=0.9pt},
+}

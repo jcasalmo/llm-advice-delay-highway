@@ -1,0 +1,9 @@
+# LaTeX build files
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.synctex.gz
+# course poster templates from Canvas (not ours to publish)
+templates/

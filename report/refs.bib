@@ -1,0 +1,151 @@
+% refs.bib -- Team 4 final report.
+% Sources: Crossref (DOI content negotiation) for the DOI entries, the arXiv API for arXiv
+% entries, and the official BibTeX block on each model card (Hugging Face) for the models.
+% Checked 2026-11-29.
+
+% ---------------- proposal references [1]-[7] ----------------
+@article{yildirim2025highwayllm,
+  title     = {{HighwayLLM}: Decision-making and navigation in highway driving with {RL}-informed language model},
+  author    = {Yildirim, Mustafa and Dagda, Barkin and Asodia, Vinal and Fallah, Saber},
+  journal   = {Robotics and Autonomous Systems},
+  volume    = {193},
+  pages     = {105114},
+  year      = {2025},
+  doi       = {10.1016/j.robot.2025.105114}
+}
+
+@misc{xu2025fastslow,
+  title         = {Towards Human-Centric Autonomous Driving: A Fast-Slow Architecture Integrating Large Language Model Guidance with Reinforcement Learning},
+  author        = {Xu, Chengkai and Liu, Jiaqi and Guo, Yicheng and Zhang, Yuhang and Hang, Peng and Sun, Jian},
+  year          = {2025},
+  eprint        = {2505.06875},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.RO},
+  howpublished  = {arXiv:2505.06875}
+}
+
+@inproceedings{chen2024asyncdriver,
+  title     = {Asynchronous Large Language Model Enhanced Planner for Autonomous Driving},
+  author    = {Chen, Yuan and Ding, Zi-han and Wang, Ziqin and Wang, Yan and Zhang, Lijun and Liu, Si},
+  booktitle = {Computer Vision -- {ECCV} 2024},
+  publisher = {Springer Nature Switzerland},
+  pages     = {22--38},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-72764-1_2}
+}
+
+@inproceedings{zhang2025adadrive,
+  title     = {{AdaDrive}: Self-Adaptive Slow-Fast System for Language-Grounded Autonomous Driving},
+  author    = {Zhang, Ruifei and Xie, Junlin and Zhang, Wei and Chen, Weikai and Tan, Xiao and Wan, Xiang and Li, Guanbin},
+  booktitle = {Proc. IEEE/CVF International Conference on Computer Vision (ICCV)},
+  pages     = {5112--5121},
+  year      = {2025},
+  doi       = {10.1109/ICCV51701.2025.00486}
+}
+
+@misc{highway-env,
+  author       = {Leurent, Edouard},
+  title        = {An Environment for Autonomous Driving Decision-Making},
+  year         = {2018},
+  publisher    = {GitHub},
+  journal      = {GitHub repository},
+  howpublished = {\url{https://github.com/Farama-Foundation/HighwayEnv}}
+}
+
+@inproceedings{wen2024dilu,
+  title     = {{DiLu}: A Knowledge-Driven Approach to Autonomous Driving with Large Language Models},
+  author    = {Wen, Licheng and Fu, Daocheng and Li, Xin and Cai, Xinyu and Ma, Tao and Cai, Pinlong and Dou, Min and Shi, Botian and He, Liang and Qiao, Yu},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2024},
+  note      = {arXiv:2309.16292}
+}
+
+@article{mnih2015dqn,
+  title     = {Human-level control through deep reinforcement learning},
+  author    = {Mnih, Volodymyr and Kavukcuoglu, Koray and Silver, David and Rusu, Andrei A. and Veness, Joel and Bellemare, Marc G. and Graves, Alex and Riedmiller, Martin and Fidjeland, Andreas K. and Ostrovski, Georg and Petersen, Stig and Beattie, Charles and Sadik, Amir and Antonoglou, Ioannis and King, Helen and Kumaran, Dharshan and Wierstra, Daan and Legg, Shane and Hassabis, Demis},
+  journal   = {Nature},
+  volume    = {518},
+  number    = {7540},
+  pages     = {529--533},
+  year      = {2015},
+  doi       = {10.1038/nature14236}
+}
+
+% ---------------- software ----------------
+@article{raffin2021sb3,
+  title   = {{Stable-Baselines3}: Reliable Reinforcement Learning Implementations},
+  author  = {Raffin, Antonin and Hill, Ashley and Gleave, Adam and Kanervisto, Anssi and Ernestus, Maximilian and Dormann, Noah},
+  journal = {Journal of Machine Learning Research},
+  volume  = {22},
+  number  = {268},
+  pages   = {1--8},
+  year    = {2021}
+}
+
+@inproceedings{kwon2023vllm,
+  title     = {Efficient Memory Management for Large Language Model Serving with {PagedAttention}},
+  author    = {Kwon, Woosuk and Li, Zhuohan and Zhuang, Siyuan and Sheng, Ying and Zheng, Lianmin and Yu, Cody Hao and Gonzalez, Joseph and Zhang, Hao and Stoica, Ion},
+  booktitle = {Proc. 29th Symposium on Operating Systems Principles (SOSP)},
+  publisher = {ACM},
+  pages     = {611--626},
+  year      = {2023},
+  doi       = {10.1145/3600006.3613165}
+}
+
+@misc{xiao2023cpack,
+  title         = {{C-Pack}: Packed Resources For General {Chinese} Embeddings},
+  author        = {Xiao, Shitao and Liu, Zheng and Zhang, Peitian and Muennighoff, Niklas and Lian, Defu and Nie, Jian-Yun},
+  year          = {2023},
+  eprint        = {2309.07597},
+  archivePrefix = {arXiv},
+  howpublished  = {arXiv:2309.07597},
+  note          = {BGE embedding models}
+}
+
+% ---------------- open models (official citations from the model cards) ----------------
+@misc{qwen38,
+  title        = {{Qwen3.8-Max}: A New Bar for Coding and Cowork},
+  author       = {{Qwen Team}},
+  month        = aug,
+  year         = {2026},
+  howpublished = {\url{https://qwen.ai/blog?id=qwen3.8}},
+  note         = {Model used: Qwen/Qwen3.8-27B-FP8}
+}
+
+@misc{qwen36_35b_a3b,
+  title        = {{Qwen3.6-35B-A3B}: Agentic Coding Power, Now Open to All},
+  author       = {{Qwen Team}},
+  month        = apr,
+  year         = {2026},
+  howpublished = {\url{https://qwen.ai/blog?id=qwen3.6-35b-a3b}},
+  note         = {Model used: Qwen/Qwen3.6-35B-A3B-FP8}
+}
+
+@misc{qwen3tr,
+  title         = {{Qwen3} Technical Report},
+  author        = {Yang, An and others},
+  year          = {2025},
+  eprint        = {2505.09388},
+  archivePrefix = {arXiv},
+  howpublished  = {arXiv:2505.09388}
+}
+
+@misc{gemma4,
+  title         = {{Gemma 4} Technical Report},
+  author        = {{Gemma Team}},
+  year          = {2026},
+  eprint        = {2607.02770},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CL},
+  howpublished  = {arXiv:2607.02770}
+}
+
+@misc{gptoss2025,
+  title         = {gpt-oss-120b \& gpt-oss-20b Model Card},
+  author        = {{OpenAI}},
+  year          = {2025},
+  eprint        = {2508.10925},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CL},
+  howpublished  = {arXiv:2508.10925}
+}
