@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+# SDL's "offscreen" driver works headless (Great Lakes). NOT "dummy": highway-env's EnvViewer
+# disables all drawing when SDL_VIDEODRIVER == "dummy", so image observations come out black.
+if os.environ.get("SDL_VIDEODRIVER", "") in ("", "dummy"):
+    os.environ["SDL_VIDEODRIVER"] = "offscreen"
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
@@ -115,6 +118,7 @@ class ScenarioWrapper(gym.Wrapper):
         Takes effect at the next reset()."""
         env_cfg, brake = scenario_config(scenario, obs)
         self.env.unwrapped.configure(env_cfg)
+        self.env.unwrapped.define_spaces()
         self.scenario = scenario
         self.brake_spec = brake
 
@@ -128,6 +132,9 @@ def make_env(scenario: str, seed: int, obs: str = "image", render: bool = False)
     The returned env is NOT reset yet; env.reset() (no args) resets with `seed`.
     """
     env_cfg, brake = scenario_config(scenario, obs)
+    if render:  # draw to an offscreen surface (works headless, e.g. on the cluster)
+        env_cfg.update(offscreen_rendering=True, screen_width=900, screen_height=180)
     env = gym.make("highway-v0", render_mode="rgb_array" if render else None)
     env.unwrapped.configure(env_cfg)
+    env.unwrapped.define_spaces()  # so observation_space matches `obs` before the first reset
     return ScenarioWrapper(env, scenario, seed, brake)

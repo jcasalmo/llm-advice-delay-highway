@@ -1,0 +1,122 @@
+"""Train the CNN-DQN baseline (plans/02_dqn_baseline.md).
+
+Each training episode resamples the scenario (dense/brake/aggressive) and uses a fresh
+training seed >= 10_000 (eval seeds are 0-29, tuning seeds 100-109).
+
+  python scripts/train_dqn.py --run cnn_v1 --steps 100000            # CNN on image obs (main)
+  python scripts/train_dqn.py --run mlp_v1 --obs kinematics --steps 100000   # fallback MLP-DQN
+  python scripts/train_dqn.py --run cnn_v1b --resume models/ckpt/cnn_v1/final.zip --steps 100000
+
+Outputs: models/ckpt/<run>/ckpt_<steps>_steps.zip every 10k env steps, models/ckpt/<run>/final.zip,
+monitor CSVs in results/raw/dqn/<run>/, TensorBoard in results/raw/tb/.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENARIOS = ("dense", "brake", "aggressive")
+TRAIN_SEED0 = 10_000
+
+
+class MixedScenarioEnv(gym.Wrapper):
+    """Resamples the scenario and the training seed at every reset."""
+
+    def __init__(self, rank: int, n_envs: int, obs: str, seed_offset: int = 0):
+        from llmdelay.env import make_env
+
+        self.rank, self.n_envs, self.obs = rank, n_envs, obs
+        self.rng = np.random.default_rng([rank, seed_offset, 535])
+        self.episode = 0
+        self.seed_offset = seed_offset
+        super().__init__(make_env("dense", TRAIN_SEED0, obs=obs))
+        self.scenario = "dense"
+
+    def reset(self, *, seed=None, options=None):
+        self.scenario = str(self.rng.choice(SCENARIOS))
+        self.env.reconfigure(self.scenario, self.obs)
+        s = TRAIN_SEED0 + self.seed_offset + self.episode * self.n_envs + self.rank
+        self.episode += 1
+        return self.env.reset(seed=s)
+
+    def step(self, action):
+        obs, r, term, trunc, info = self.env.step(action)
+        info["scenario"] = self.scenario
+        info["crashed"] = bool(self.env.unwrapped.vehicle.crashed)
+        return obs, r, term, trunc, info
+
+
+def _make(rank, n_envs, obs, monitor_dir, seed_offset):
+    def thunk():
+        from stable_baselines3.common.monitor import Monitor
+        env = MixedScenarioEnv(rank, n_envs, obs, seed_offset)
+        return Monitor(env, str(monitor_dir / f"rank{rank}"), info_keywords=("scenario", "crashed"))
+    return thunk
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", default="cnn_v1")
+    ap.add_argument("--obs", default="image", choices=["image", "kinematics"])
+    ap.add_argument("--steps", type=int, default=100_000)
+    ap.add_argument("--n-envs", type=int, default=8)
+    ap.add_argument("--device", default="mps")
+    ap.add_argument("--lr", type=float, default=5e-4)
+    ap.add_argument("--gamma", type=float, default=0.8)
+    ap.add_argument("--buffer", type=int, default=15_000)
+    ap.add_argument("--exploration-fraction", type=float, default=0.7)
+    ap.add_argument("--exploration-final", type=float, default=0.05)
+    ap.add_argument("--target-update", type=int, default=50)
+    ap.add_argument("--gradient-steps", type=int, default=-1,
+                    help="-1 = n_envs (one update per env step, like the single-env docs example)")
+    ap.add_argument("--resume", default=None, help="continue from a saved model zip")
+    ap.add_argument("--seed-offset", type=int, default=0)
+    a = ap.parse_args()
+
+    import torch
+    from stable_baselines3 import DQN
+    from stable_baselines3.common.callbacks import CheckpointCallback
+    from stable_baselines3.common.vec_env import SubprocVecEnv
+
+    device = a.device if (a.device != "mps" or torch.backends.mps.is_available()) else "cpu"
+    ckpt_dir = ROOT / "models" / "ckpt" / a.run
+    mon_dir = ROOT / "results" / "raw" / "dqn" / a.run
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    mon_dir.mkdir(parents=True, exist_ok=True)
+    venv = SubprocVecEnv([_make(i, a.n_envs, a.obs, mon_dir, a.seed_offset) for i in range(a.n_envs)],
+                         start_method="spawn")
+    grad_steps = a.n_envs if a.gradient_steps == -1 else a.gradient_steps
+    policy = "CnnPolicy" if a.obs == "image" else "MlpPolicy"
+    hp = dict(learning_rate=a.lr, buffer_size=a.buffer, learning_starts=200, batch_size=32,
+              gamma=a.gamma, train_freq=1, gradient_steps=grad_steps,
+              target_update_interval=a.target_update, exploration_fraction=a.exploration_fraction,
+              exploration_final_eps=a.exploration_final)
+    if a.obs == "kinematics":
+        hp["policy_kwargs"] = dict(net_arch=[256, 256])
+    if a.resume:
+        model = DQN.load(a.resume, env=venv, device=device, tensorboard_log=str(ROOT / "results/raw/tb"))
+        model.exploration_initial_eps = a.exploration_final  # continue mostly greedy
+    else:
+        model = DQN(policy, venv, verbose=1, device=device, seed=TRAIN_SEED0 + a.seed_offset,
+                    tensorboard_log=str(ROOT / "results/raw/tb"), **hp)
+    meta = dict(vars(a), device=device, policy=policy, hyperparameters=hp, started=time.ctime())
+    (ckpt_dir / "train_meta.json").write_text(json.dumps(meta, indent=2, default=str))
+    cb = CheckpointCallback(save_freq=max(10_000 // a.n_envs, 1), save_path=str(ckpt_dir), name_prefix="ckpt")
+    t0 = time.time()
+    model.learn(total_timesteps=a.steps, callback=cb, tb_log_name=a.run, log_interval=20,
+                reset_num_timesteps=not a.resume, progress_bar=False)
+    model.save(ckpt_dir / "final.zip")
+    meta.update(wall_s=round(time.time() - t0, 1), num_timesteps=int(model.num_timesteps), finished=time.ctime())
+    (ckpt_dir / "train_meta.json").write_text(json.dumps(meta, indent=2, default=str))
+    print(f"done in {time.time() - t0:.0f}s; saved {ckpt_dir / 'final.zip'}")
+    venv.close()
+
+
+if __name__ == "__main__":
+    main()
