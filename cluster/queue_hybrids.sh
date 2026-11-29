@@ -6,6 +6,7 @@
 #      writes the winning A_max/TTC_min into the CLUSTER copy of configs/filter.yaml
 #   H1 E1 hybrids (unfiltered + filtered), qwen38                      afterok:T
 #   H2 E2 filtered hybrids, one job per model (qwen38 k_nat, qwen36, gptoss, gemma4)   afterok:T
+# BEGIN=<time> holds the first job (release early: scontrol update JobId=<T> StartTime=now).
 # Do NOT run `sync.sh up` between T and the hybrid jobs unless configs/filter.yaml locally holds
 # the tuned values (it would overwrite the cluster copy).
 set -euo pipefail
@@ -14,12 +15,13 @@ cd "$ROOT"
 [ -f models/dqn_final.zip ] || { echo "no models/dqn_final.zip yet"; exit 1; }
 cluster/sync.sh up
 TUNE=1; [ "${1:-}" = "--no-tune" ] && TUNE=0
+BEGIN=${BEGIN:-now}   # e.g. BEGIN=2026-11-29T23:05:00 holds the chain until the final DQN is synced
 ssh greatlakes "bash -s" <<EOF
 set -e
 cd ~/llmdelay/code
 DEP=""
 if [ $TUNE = 1 ]; then
-  T=\$(sbatch --parsable --job-name=c-tune --time=04:00:00 cluster/with_server.sbatch qwen38-27b bash cluster/tune_job.sh)
+  T=\$(sbatch --parsable --begin=$BEGIN --job-name=c-tune --time=04:00:00 cluster/with_server.sbatch qwen38-27b bash cluster/tune_job.sh)
   DEP="--dependency=afterok:\$T"
   echo "tune \$T"
 fi
