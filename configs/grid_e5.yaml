@@ -1,18 +1,54 @@
-# E5, delay compensation by scene prediction (A's llmdelay.predict; methods *_pred): the query describes the
-# scene predicted for the arrival step. brake + dense, eval seeds 0-29, k in {2, 4, 8}.
-# Run per LLM backend (qwen38-27b, and the best fast model from E3/E4), see cluster/queue_e4_e5.sh:
+# E5, delay compensation (A's code, STATUS S4 "E5 code ready"): brake + dense, eval seeds 0-29, k in {2, 4, 8},
+# DQN base, DiLu advisor. 2 x 2 per hybrid: plain / scene prediction (`_pred`: the query describes the scene
+# predicted for the arrival step) / lane hold (`lane_hold: true`: the base may not change lanes while a query is
+# pending; a blocked lane change becomes SLOWER) / both.
+# - hybrid_filtered_pred uses A's default preset `pred` (scene + TTC, scene rule against the predicted scene, no age
+#   rule); the non-pred filtered hybrids use `full` (A_max 2) as in E1.
+# - Plain hybrids and llm_only for qwen38-27b are the E1 rows (not rerun); for the fast backends they are block
+#   e5_plain. Controls: E1's DQN rows and the no-LLM DQN + hold (block e5_control, run on the Mac with --llm none).
 #   sbatch cluster/with_server.sbatch <served model> bash -c "mkdir -p results/raw/grid_e5 && python scripts/run_grid.py \
 #       --config configs/grid_e5.yaml --llm <backend> --out results/raw/grid_e5/<backend>_0of1.jsonl"
-# The unpredicted twins (hybrid_*, llm_only at the same k) are the E1/E2/E3/E4 rows.
+#   .venv/bin/python scripts/run_grid.py --config configs/grid_e5.yaml --llm none --out results/raw/grid_e5/dqn_hold_mac.jsonl
 processes: 16
 threads: 8
 trace: true
 
 blocks:
+  - name: e5_control              # no LLM: DQN + lane hold (SLOWER)
+    methods: [dqn]
+    scenarios: [brake, dense]
+    ks: [-1]
+    seeds: "0-29"
+    extra: {lane_hold: true}
+
   - name: e5_pred
     methods: [hybrid_filtered_pred, hybrid_unfiltered_pred, llm_only_pred]
     scenarios: [brake, dense]
     ks: [2, 4, 8]
     seeds: "0-29"
-    llm: [qwen38-27b, gptoss-20b, gptoss-120b, gptoss-20b-short, gptoss-120b-short, qwen36-35b-a3b-short, qwen38-27b-short]
+    llm: &e5_llms [qwen38-27b, gptoss-20b, gptoss-120b, gptoss-20b-short, gptoss-120b-short, qwen36-35b-a3b-short, qwen38-27b-short]
+    extra: {base: dqn, advisor: dilu}
+
+  - name: e5_hold
+    methods: [hybrid_filtered, hybrid_unfiltered]
+    scenarios: [brake, dense]
+    ks: [2, 4, 8]
+    seeds: "0-29"
+    llm: *e5_llms
+    extra: {base: dqn, advisor: dilu, filter: full, lane_hold: true}
+
+  - name: e5_pred_hold
+    methods: [hybrid_filtered_pred, hybrid_unfiltered_pred]
+    scenarios: [brake, dense]
+    ks: [2, 4, 8]
+    seeds: "0-29"
+    llm: *e5_llms
+    extra: {base: dqn, advisor: dilu, lane_hold: true}
+
+  - name: e5_plain                # unpredicted, unheld twins for the fast backends (qwen38's are E1)
+    methods: [hybrid_filtered, hybrid_unfiltered, llm_only]
+    scenarios: [brake, dense]
+    ks: [2, 4, 8]
+    seeds: "0-29"
+    llm: [gptoss-20b, gptoss-120b, gptoss-20b-short, gptoss-120b-short, qwen36-35b-a3b-short, qwen38-27b-short]
     extra: {base: dqn, advisor: dilu, filter: full}
