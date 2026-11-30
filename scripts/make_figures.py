@@ -434,6 +434,8 @@ def fig_F9(cot: pd.DataFrame, short: pd.DataFrame, main: pd.DataFrame, out, col=
     if short.empty:
         print("  F9: no short_prompt_table.csv, skipped")
         return
+    if "scenario" in short:
+        short = short[short.scenario == "brake"]
     methods = [m for m in ("llm_only", "hybrid_filtered") if m in set(short.method)]
     fig, axes = plt.subplots(1, len(methods), figsize=(COL_W, 3.3) if col else (8, 4.4), sharey=True, squeeze=False)
     dqn = main[(main.method == "dqn") & (main.scenario == "brake")]
@@ -472,7 +474,7 @@ def fig_F9(cot: pd.DataFrame, short: pd.DataFrame, main: pd.DataFrame, out, col=
     l += ["DiLu chain of thought", "Short answer"]
     fig.legend(h, l, loc="upper center", ncol=4 if not col else 2, frameon=False, bbox_to_anchor=(0.5, 1.0),
                fontsize=plt.rcParams["legend.fontsize"] * (0.72 if col else 0.9))
-    fig.tight_layout(rect=(0, 0.02, 1, 0.80 if not col else 0.70))
+    fig.tight_layout(rect=(0, 0.02, 1, 0.9 if not col else 0.86))
     fig.text(0.995, 0.003, "shaded: answers within 1 s (k_nat = 1)", ha="right", va="bottom",
              fontsize=plt.rcParams["font.size"] * 0.7, color="0.4")
     save(fig, "F9_short", out)

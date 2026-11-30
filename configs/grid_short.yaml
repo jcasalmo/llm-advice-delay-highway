@@ -14,3 +14,20 @@ blocks:
     seeds: "0-29"
     llm: [qwen38-27b-short, gptoss-120b-short, gptoss-20b-short, qwen36-35b-a3b-short, gpt4o-mini-short]
     extra: {base: dqn, advisor: dilu, filter: full}
+
+  # gpt-4o-mini-short extras, run on the Mac (API, k_nat = 1): unfiltered hybrid on brake, and dense at k {0, 1}
+  - name: e4_api_unf
+    methods: [hybrid_unfiltered]
+    scenarios: [brake]
+    ks: [1]
+    seeds: "0-29"
+    llm: gpt4o-mini-short
+    extra: {base: dqn, advisor: dilu}
+
+  - name: e4_api_dense
+    methods: [hybrid_filtered, llm_only]
+    scenarios: [dense]
+    ks: [0, 1]
+    seeds: "0-29"
+    llm: gpt4o-mini-short
+    extra: {base: dqn, advisor: dilu, filter: full}

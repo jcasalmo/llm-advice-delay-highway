@@ -197,6 +197,59 @@ Budget: 4 GPU jobs, 58.5 min (≈ 0.98 GPU-h, ≈ $0.23). gpt-4o-mini: $1.01 of 
 (k = 1, 2 would have cost ~$1.6 more, over the $2 cap). gpt-4.1-nano, the reference originally asked
 for, is retired (404 on 2026-11-30).
 
+## E4: short answers (2026-11-30): drop the chain of thought, keep the scene
+
+Latency ≈ output tokens ÷ decode speed, and DiLu's chain of thought is 300–1 200 tokens. The E4 prompt
+keeps DiLu's scene description, retrieved memories and action list. It asks for `#### <Action_id>`
+only, with the few-shot answers trimmed to their final line. The parser, check prompt and cache scheme
+are the same (backends `<model>-short` in `configs/llm.yaml`, `prompt: short`, max_tokens 16). So far
+only the API reference has run; the four open models wait for Great Lakes. Table:
+`results/summary/short_prompt_table.csv` (paired by seed with the DQN, the DQN + lane-hold control
+from E5, and the same model's DiLu rows). Figure: `figures/F9_short.pdf` (+ `figures/col/`).
+
+**gpt-4o-mini, short answer.** Benchmark from the Mac: 0.78 s mean (p90 0.81 s), 3 tokens out,
+100% parsed, against 6.44 s with DiLu's chain of thought. During the runs, with 32 requests in flight,
+the median was 0.61 s (p90 0.68 s). So k_nat = 1. It agrees with its own chain-of-thought decision on
+31 of 48 benchmark scenes, changing lanes more and idling less.
+
+| scenario (DQN alone) | method | k = 0 | **k = 1 = k_nat** | vs DQN at k_nat (McNemar) |
+|---|---|---|---|---|
+| brake (.63, 609 m) | LLM only | .10 (545 m) | **.10** (527 m) | 1 vs 17 crashes, p < 0.001 |
+| | filtered hybrid | .07 (558 m) | **.10** (530 m) | 0 vs 16, p < 0.001 |
+| | unfiltered hybrid | | **.23** (469 m) | 3 vs 15, p = 0.008 |
+| dense (.83, 325 m) | LLM only | .30 (403 m) | **.43** (346 m) | 2 vs 14, p = 0.004 |
+| | filtered hybrid | .07 (489 m) | **.37** (368 m) | 0 vs 14, p < 0.001 |
+
+"1 vs 17" = seeds where only the model crashed vs only the DQN crashed. n = 30 per cell.
+
+15. **This is the first model to beat the DQN at its own real speed, and by a wide margin.** On
+    brake, every gpt-4o-mini-short driver at k = 1 crashes far less than the DQN (.10–.23 vs .63,
+    p ≤ 0.008). On dense it is .37–.43 vs .83 (p ≤ 0.004). Every earlier model was at or above the
+    DQN at its k_nat, except gpt-oss-120b's filtered hybrid (.50, n.s.). The same model with DiLu's
+    chain of thought is at k_nat = 7 and crashes in every LLM-only episode (1.00); its filtered hybrid
+    falls back to the DQN (.63). Distance is not significantly different from the DQN's at k = 1 (brake −79 to −140 m,
+    dense +21 to +43 m; Wilcoxon p ≥ 0.14). The car is slower, though: 15–16.5 m/s against the DQN's
+    25–27. The DQN covers distance fast and then crashes.
+16. **Dropping the reasoning costs nothing measurable at k = 0.** On brake at k = 0, short vs chain of
+    thought: LLM only .10 vs .23 (p = 0.22), filtered .07 vs .10 (p = 1.0). The decision quality the
+    reasoning bought is within noise here. The latency it cost (6.4 s → 0.8 s) is what decides the
+    outcome.
+17. **Against the DQN + lane-hold control as well.** Holding lanes alone makes the DQN .63 on brake
+    and .70 on dense. Every short-answer cell at k = 1 is still below that control (brake p ≤ 0.004;
+    dense filtered p = 0.013, LLM only p = 0.057). So the gain does not come from simply changing lanes
+    less.
+18. **At k = 1 the filter is not what makes the difference.** The age rule passes everything (1 ≤
+    A_max), and the scene rule rejects ~15% of arrivals (TTC rule 1–3%). The filtered hybrid applies
+    82–84% of the advice and ends up close to LLM only (brake .10/.10, dense .37/.43). On brake it
+    beats the unfiltered hybrid .10 vs .23 (only the unfiltered crashed on 6 seeds, only the filtered on 2; p = 0.29, n.s.).
+
+Caveats: gpt-4o-mini is an API model. Its latency depends on the network and the provider's load, and
+here it was measured from one Mac on one day. The simulated delay is a fixed k = 1. Its size and
+weights are undisclosed, so this is a latency result, not a size result. n = 30 per cell.
+E4 API spend: $2.19 of a $2.50 cap: validation $0.32, benchmarks ~$0.03, and 270 eval episodes. The
+cluster part (short prompt for Qwen3.8-27B, gpt-oss-120b/20b and Qwen3.6-35B-A3B) waits for the Great
+Lakes sign-in.
+
 ## Not done (Phase D, optional)
 
 Thinking on vs off for qwen38, a failure taxonomy of 20 unfiltered crashes. Both can replay most LLM
