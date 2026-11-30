@@ -2,9 +2,9 @@
 % 48 x 36 in landscape (the RSS_poster_v3 template size on Canvas; Piazza @120 unanswered).
 % Build: `make` in this folder (or latexmk -pdf poster.tex after building the figures).
 %
-% PHASE 1 SKELETON: every result is a placeholder.  Never type numbers by hand here:
-% figures come from session C's ../figures/F1.pdf ... F7.pdf (auto-included once they exist),
-% numbers from results/summary/*.csv / FINDINGS.md.  Search for \tbd and \pending.
+% Final (phase 2).  No result number is typed by hand: \nm{key} comes from
+% ../report/tables/numbers.tex, written by scripts/table_to_tex.py from results/summary/*.csv;
+% figures are session C's ../figures/F*.pdf.
 \documentclass[25pt, a0paper, margin=0mm, innermargin=12mm,
                blockverticalspace=12mm, colspace=12mm, subcolspace=8mm]{tikzposter}
 \geometry{paperwidth=48in, paperheight=36in}
@@ -18,16 +18,17 @@
 \renewcommand{\familydefault}{\sfdefault}
 \usepackage{sansmath}\sansmath
 \usepackage{graphicx, booktabs, array, tabularx, xcolor, enumitem}
-\usepackage{qrcode}
+\usepackage{multirow}
+\input{../report/tables/numbers.tex}
 \usetikzlibrary{positioning,arrows.meta,calc}
 
-% ---- font sizes: body 30 pt, title 100 pt (readable from ~2 m) ----
+% ---- font sizes: body 26 pt, title 100 pt (readable from ~2 m) ----
 \makeatletter
-\renewcommand\tiny{\@setfontsize\tiny{18}{22}}
-\renewcommand\scriptsize{\@setfontsize\scriptsize{21}{25}}
-\renewcommand\footnotesize{\@setfontsize\footnotesize{24}{29}}
-\renewcommand\small{\@setfontsize\small{27}{33}}
-\renewcommand\normalsize{\@setfontsize\normalsize{30}{37}}
+\renewcommand\tiny{\@setfontsize\tiny{16}{19}}
+\renewcommand\scriptsize{\@setfontsize\scriptsize{18}{22}}
+\renewcommand\footnotesize{\@setfontsize\footnotesize{21}{25}}
+\renewcommand\small{\@setfontsize\small{23}{28}}
+\renewcommand\normalsize{\@setfontsize\normalsize{26}{32}}
 \renewcommand\large{\@setfontsize\large{36}{44}}
 \renewcommand\Large{\@setfontsize\Large{44}{53}}
 \renewcommand\LARGE{\@setfontsize\LARGE{54}{64}}
@@ -74,18 +75,18 @@
 \setlist{leftmargin=1.1em, itemsep=4pt, topsep=4pt, parsep=0pt}
 \renewcommand{\labelitemi}{\textcolor{umblue}{\raisebox{0.1ex}{\small$\blacktriangleright$}}}
 
-% ---- placeholders (phase 1) ----
-% \tbd{text}: a result or detail that is not known yet (maize highlight).
-\newcommand{\tbd}[1]{\colorbox{ummaize!45}{\strut\footnotesize\textbf{TBD:} #1}}
-% \pending{file}{label}{height}: include ../figures/<file> if it exists, else a grey box.
-\newcommand{\pending}[3]{%
-  \IfFileExists{../figures/#1}%
-    {\includegraphics[width=\linewidth, height=#3, keepaspectratio]{../figures/#1}}%
-    {\begin{tikzpicture}
-       \node[draw=black!35, dashed, line width=2pt, fill=black!6, rounded corners=8pt,
-             text width=\linewidth-40pt, minimum height=#3, align=center,
-             text=black!55, font=\small] {\textbf{#2}\\[6pt]\tiny pending: \texttt{\detokenize{#1}}};
-     \end{tikzpicture}}}
+% \fig{file}{height}: one of session C's figures in ../figures (fails loudly if missing).
+\newcommand{\fig}[2]{\includegraphics[width=\linewidth, height=#2, keepaspectratio]{../figures/#1}}
+\newcommand{\repourl}{https://github.com/jcasalmo/llm-advice-delay-highway}
+\newcommand{\cO}{\textcolor{fastline}{\textbf{DQN only}}}
+\newcommand{\cL}{\textcolor{slowline}{\textbf{LLM only}}}
+\newcommand{\cF}{\textcolor{filtline}{\textbf{filtered hybrid}}}
+\newcommand{\cU}{\textcolor{orange!85!black}{\textbf{unfiltered hybrid}}}
+% a maize "bottom line" box
+\newcommand{\keybox}[1]{\begin{tikzpicture}
+    \node[fill=ummaize!35, draw=ummaize, line width=3pt, rounded corners=10pt,
+          text width=\linewidth-36pt, inner sep=16pt, align=left] {#1};
+  \end{tikzpicture}}
 
 % ---- title ----
 \title{When Should a Self-Driving Car Ask an LLM?}
@@ -93,7 +94,7 @@
 \institute{Team 4 \quad\textbullet\quad ROB 535 / NAVARCH 565, Fall 2026 \quad\textbullet\quad University of Michigan}
 \settitle{%
   \begin{minipage}[c]{0.10\linewidth}\centering
-    \includegraphics[height=4.8in]{img/michigan_logo.png}
+    \includegraphics[height=3.9in]{img/michigan_logo.png}
   \end{minipage}\hfill
   \begin{minipage}[c]{0.76\linewidth}\centering
     \color{titlefgcolor}{\Huge\bfseries \@title\par}\vspace{0.45em}
@@ -101,9 +102,8 @@
     {\Large \color{ummaize}\@institute\par}
   \end{minipage}\hfill
   \begin{minipage}[c]{0.11\linewidth}\centering
-    % Replace with \qrcode[height=5in]{<repo URL>} once the GitHub repo exists (phase 2).
-    \tikz\node[draw=white, dashed, line width=2pt, minimum size=5in, text=white, align=center,
-               font=\footnotesize]{QR: code + videos\\(repo link TBD)};
+    \includegraphics[height=3.3in]{img/qr_repo.pdf}\par
+    \vspace{0.08in}{\scriptsize\color{white} code, data \& videos}
   \end{minipage}}
 
 \begin{document}
@@ -112,47 +112,43 @@
 
 \begin{columns}
 % ---------------- column A: problem and setup ----------------
-\column{0.29}
+\column{0.27}
 \block{Motivation}{
   \begin{itemize}
-    \item LLM drivers such as DiLu reason about traffic in words and can explain each choice,
-          something an RL controller cannot do.
-    \item But they are \textbf{slow}: one DiLu-style answer from a 27\,B open model took
-          \textbf{about 20\,s} on one GPU in our first benchmark.
+    \item LLM drivers such as DiLu~[1] reason about traffic in words and can explain each
+          choice, something an RL controller cannot do.
+    \item But they are \textbf{slow}: one DiLu-style answer took
+          \textbf{\nm{lat:min}--\nm{lat:max}\,s} with four open models on one GPU.
     \item At one decision per second the advice lands \textbf{$k$ steps late}, written for a
-          scene that has already changed. Stale advice can be unsafe.
+          scene that has already changed.
   \end{itemize}
   \vspace{6mm}
-  \centering\includegraphics[width=0.9\linewidth]{fig_timeline.pdf}\par\vspace{8mm}
+  \centering\includegraphics[width=0.8\linewidth]{fig_timeline.pdf}\par\vspace{6mm}
   \raggedright
-  \begin{tikzpicture}
-    \node[fill=ummaize!35, draw=ummaize, line width=3pt, rounded corners=10pt,
-          text width=0.93\linewidth, inner sep=16pt, align=left] {%
-      How does delayed LLM advice affect the safety and efficiency of an autonomous vehicle,
-      and can \textbf{filtering stale advice} recover it?};
-  \end{tikzpicture}\par\vspace{4mm}
+  \keybox{How does delayed LLM advice affect the safety and efficiency of an autonomous
+      vehicle, and can \textbf{filtering stale advice} recover it?}\par\vspace{4mm}
   \textbf{H1}\ LLM-assisted driving degrades quickly as the delay $k$ grows.\par
   \textbf{H2}\ The filtered hybrid beats both the DQN alone and the unfiltered hybrid.
 }
 
-\block{LLM driver and experimental setup}{
+\block{Setup}{
   \begin{itemize}
-    \item \textbf{DiLu-style LLM:} text scene, the 3 most similar of DiLu's 20 driving
-          memories as few-shot examples, chain-of-thought; same 5 actions as the DQN.
-    \item Open models on \textbf{vLLM}, one RTX Pro 6000 on U-M Great Lakes; temperature 0.
-    \item \textbf{highway-env}, 4 lanes, 1 decision/s, 40-s episodes. Scenarios: \emph{dense},
-          \emph{sudden braking} (lead brakes to 5\,m/s), \emph{aggressive}.
-  \end{itemize}\vspace{4mm}
-  \begin{minipage}{0.32\linewidth}\centering
-    \pending{scenario_dense.png}{dense}{2.2in}\end{minipage}\hfill
-  \begin{minipage}{0.32\linewidth}\centering
-    \pending{scenario_brake.png}{braking}{2.2in}\end{minipage}\hfill
-  \begin{minipage}{0.32\linewidth}\centering
-    \pending{scenario_aggressive.png}{aggressive}{2.2in}\end{minipage}
-  \vspace{4mm}
+    \item \textbf{highway-env}~[3], 4 lanes, 1 decision/s, 40-s episodes, 5 meta-actions.
+    \item \textbf{CNN-DQN}~[2,9]: 4 stacked grayscale frames, 180\,k training steps. Fast
+          (\nm{spd:dqn:min}--\nm{spd:dqn:max}\,m/s) but crash-prone.
+    \item \textbf{DiLu-style LLM}: text scene, 3 of DiLu's 20 memories, reasoning; temperature 0;
+          open models on vLLM~[8], one RTX Pro 6000 (U-M Great Lakes).
+  \end{itemize}\vspace{3mm}
+  \footnotesize
+  \textbf{Dense traffic} (ego in green)\par\vspace{1mm}
+  \includegraphics[width=\linewidth]{../figures/scenario_dense.png}\par\vspace{2mm}
+  \textbf{Sudden braking:} the lead car brakes to 5\,m/s\par\vspace{1mm}
+  \includegraphics[width=\linewidth]{../figures/scenario_brake.png}\par\vspace{2mm}
+  \textbf{Aggressive drivers}\par\vspace{1mm}
+  \includegraphics[width=\linewidth]{../figures/scenario_aggressive.png}
 }
 % ---------------- column B: method ----------------
-\column{0.31}
+\column{0.28}
 \block{Method: fast driver, slow advisor}{
   \includegraphics[width=\linewidth]{fig_system.pdf}\par\vspace{10mm}
   \small
@@ -161,7 +157,7 @@
     Driver & What acts at each step \\ \midrule
     \textcolor{fastline}{DQN only} & CNN-DQN every step, no LLM \\
     \textcolor{slowline}{LLM only} & LLM advice on its arrival step; \emph{idle} (hold lane and speed) while waiting \\
-    Unfiltered hybrid & DQN acts; advice replaces its action on arrival \\
+    \textcolor{orange!85!black}{Unfiltered hybrid} & DQN acts; advice replaces its action on arrival \\
     \textcolor{filtline}{Filtered hybrid} & the same, only for advice that passes the filter \\
     \bottomrule
   \end{tabularx}
@@ -171,89 +167,28 @@
   Advice $a$ computed from snapshot $S_{t_q}$ and arriving at step $t$ is \textbf{rejected}
   (the DQN acts instead) if any rule fires:
   \begin{enumerate}[leftmargin=1.3em, itemsep=8pt]
-    \item \textbf{Age:} $t - t_q > A_{\max}$, with $A_{\max}=2$ steps \tbd{final value, tuned on seeds 100--109}
-    \item \textbf{Scene change:} between $S_{t_q}$ and $S_t$ the ego lane changed, the lead
-          car is a different car, or (for a lane change) the nearest car ahead or behind in
-          the target lane is different.
+    \item \textbf{Age:} $t - t_q > A_{\max}=2$ steps.
+    \item \textbf{Scene change:} the ego lane or the lead car differs between $S_{t_q}$ and
+          $S_t$ (for a lane change, also the cars in the target lane).
     \item \textbf{Safety:} roll the scene forward $H=2$\,s: the ego eases to the speed and
-          lane of $a$, others keep constant velocity. With gap $d$ to the new lead after 2\,s,
-          \[ \mathrm{TTC} = \frac{d}{v_{\mathrm{ego}} - v_{\mathrm{lead}}}
-             \quad (v_{\mathrm{ego}} > v_{\mathrm{lead}}); \]
-          reject if $\mathrm{TTC} < 2$\,s or the gap is $< 10$\,m (for a lane change, also the
+          lane of $a$, others keep constant velocity. With gap $d$ to the new lead after 2\,s
+          and $\mathrm{TTC} = d/(v_{\mathrm{ego}} - v_{\mathrm{lead}})$,
+          reject if $\mathrm{TTC} < 3$\,s or the gap is $< 10$\,m (for a lane change, also the
           rear car in the target lane). Slowing down is never rejected by this rule.
   \end{enumerate}
+  \vspace{1mm}{\footnotesize $A_{\max}$, TTC$_{\min}$ tuned on seeds 100--104, never on the
+  evaluation seeds 0--29.}
 }
 \block{Experiments}{
   \begin{itemize}
     \item \textbf{E1:} 4 drivers $\times$ $k\in\{0,1,2,4,8,16\}$ $\times$ 3 scenarios
-          $\times$ 30 seeds; LLM = Qwen3.8-27B.
-    \item \textbf{E2:} 4 open LLMs on sudden braking, each also at its own measured latency.
-    \item \textbf{Metrics:} collision rate (95\% CI), distance, speed, advice applied/rejected.
+          $\times$ \nm{n} seeds; LLM = Qwen3.8-27B.
+    \item \textbf{E2:} 4 open LLMs, sudden braking, $k\in\{0,2,8,k_{\mathrm{nat}}\}$.
+    \item \nm{episodes} episodes, same traffic per seed for every driver. Collision rate
+          with Wilson 95\% CI; paired McNemar / Wilcoxon tests.
   \end{itemize}
-}
-% ---------------- column C: results ----------------
-\column{0.40}
-\begin{subcolumns}
-\subcolumn{0.56}
-\block{Delay vs safety (E1)}{
-  \pending{F1.pdf}{F1: collision rate vs delay $k$, one panel per scenario}{7.4in}
-  \par\vspace{4mm}
-  \tbd{one-sentence takeaway of F1, from FINDINGS.md}
-  \par\vspace{8mm}
-  \begin{minipage}[t]{0.485\linewidth}\centering
-    \pending{F2.pdf}{F2: distance vs $k$}{3.6in}
-  \end{minipage}\hfill
-  \begin{minipage}[t]{0.485\linewidth}\centering
-    \pending{F3.pdf}{F3: mean speed vs $k$}{3.6in}
-  \end{minipage}
-  \par\vspace{4mm}
-  \tbd{efficiency takeaway (F2, F3)}
-}
-\block{What the filter does}{
-  \begin{minipage}[t]{0.485\linewidth}\centering
-    \pending{F4.pdf}{F4: rejections by reason vs $k$}{4.4in}
-  \end{minipage}\hfill
-  \begin{minipage}[t]{0.485\linewidth}\centering
-    \pending{F5.pdf}{F5: when does the LLM help? $\Delta$ collision rate vs DQN}{4.4in}
-  \end{minipage}
-  \par\vspace{4mm}
-  \tbd{filter takeaway (F4, F5)}
-}
-
-\subcolumn{0.44}
-\block{Which LLM? (E2)}{
-  \pending{F7.pdf}{F7: collision rate vs measured latency, each model instant vs at its real speed}{4.2in}
-  \par\vspace{6mm}
-  \footnotesize
-  \begin{tabularx}{\linewidth}{@{}X l l l@{}}
-    \toprule
-    Model & Type & Latency & $k_{\mathrm{nat}}$ \\
-    \midrule
-    Qwen3.8-27B & dense & \tbd{s} & \tbd{} \\
-    Qwen3.6-35B-A3B & MoE & \tbd{s} & \tbd{} \\
-    Gemma 4 31B & dense & \tbd{s} & \tbd{} \\
-    gpt-oss-120b & MoE & \tbd{s} & \tbd{} \\
-    \bottomrule
-  \end{tabularx}\par\vspace{3mm}
-  \scriptsize One request at a time on the RTX Pro 6000; $k_{\mathrm{nat}} = \lceil \text{latency} \times 1\,\text{Hz}\rceil$.
-}
-\block{A failure case}{
-  \pending{F6.pdf}{F6: stale advice crashes the unfiltered hybrid; the filtered hybrid survives}{3.8in}
-  \par\vspace{4mm}
-  \tbd{2-line caption of the episode}
-}
-\block{Takeaways}{
-  \begin{enumerate}[leftmargin=1.3em, itemsep=6pt]
-    \item \tbd{finding 1 (H1)}
-    \item \tbd{finding 2 (H2, filter)}
-    \item \tbd{finding 3 (model comparison)}
-  \end{enumerate}
-  \vspace{3mm}
-  \small\textbf{Limitations.} The delay is simulated; highway only; E1 uses one LLM; results
-  depend on the DQN; the LLM-only driver holds lane and speed between answers.
-}
-\block{References}{
-  \tiny
+  \vspace{3mm}{\color{umblue}\rule{\linewidth}{2pt}}\par\vspace{1mm}
+  \raggedright\scriptsize\textbf{References.}
   [1] L.~Wen \emph{et al.}, DiLu, ICLR 2024.
   [2] V.~Mnih \emph{et al.}, DQN, \emph{Nature} 2015.
   [3] E.~Leurent, highway-env, 2018.
@@ -264,6 +199,77 @@
   [8] W.~Kwon \emph{et al.}, vLLM, SOSP 2023.
   [9] A.~Raffin \emph{et al.}, Stable-Baselines3, JMLR 2021.
 }
+% ---------------- column C: results ----------------
+\column{0.45}
+\block{Result: fresh advice helps, stale advice doesn't (E1)}{
+  \begin{minipage}[t]{0.60\linewidth}\vspace{0pt}
+    \fig{F1.pdf}{6.3in}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.38\linewidth}\vspace{0pt}\small
+    \begin{itemize}[itemsep=8pt]
+      \item \textbf{Instant advice ($k=0$) cuts crashes sharply:} dense
+            \nm{cr:dqn:dense:x}\,$\to$\,\nm{cr:hf:dense:0}, braking
+            \nm{cr:dqn:brake:x}\,$\to$\,\nm{cr:hf:brake:0}, aggressive
+            \nm{cr:dqn:aggressive:x}\,$\to$\,\nm{cr:hf:aggressive:0}
+            (filtered hybrid, \nm{P:hf-dqn:dense:0} on dense). The price: \nm{spd:llm0:min}--\nm{spd:llm0:max}\,m/s
+            instead of the DQN's \nm{spd:dqn:min}--\nm{spd:dqn:max}.
+      \item \textbf{Gone by $k=2$\,s.} At $k=1$ both hybrids still beat the DQN on dense and
+            braking; at $k=2$ no hybrid differs significantly from it; at $k\ge4$ none is
+            better anywhere. \textbf{H1 supported.}
+      \item \textbf{An LLM alone can't wait:} it holds lane and speed until the first answer
+            arrives, so at $k\ge4$ it crashes in up to 100\% of episodes.
+    \end{itemize}
+  \end{minipage}
+}
+\begin{subcolumns}
+\subcolumn{0.5}
+\block{What the filter does}{
+  {\centering\fig{F4.pdf}{4.1in}\par}\vspace{3mm}\small
+  \begin{itemize}
+    \item \textbf{$k\ge4$: a safety floor.} The age rule rejects all advice, so the filtered
+          hybrid \emph{is} the DQN, seed by seed. Unfiltered stale advice costs distance
+          (braking, $k=4$: \nm{dist:hu:brake:4} vs \nm{dist:hf:brake:4}\,m, \nm{W:hf-hu:brake:4}).
+    \item \textbf{$k=2$: no rescue.} It rejects \nm{rejall:all:2}\% of advice, mostly for a
+          changed scene, yet crashes as often as the unfiltered hybrid
+          (\nm{cr:hf:dense:2}/\nm{cr:hf:brake:2}/\nm{cr:hf:aggressive:2} vs
+          \nm{cr:hu:dense:2}/\nm{cr:hu:brake:2}/\nm{cr:hu:aggressive:2}, n.s.):
+          the DQN action it falls back to is no safer. \textbf{H2 not supported.}
+  \end{itemize}
+}
+\subcolumn{0.5}
+\block{Which LLM? (E2)}{
+  \fig{F7.pdf}{4.1in}\par\vspace{5mm}
+  \footnotesize Sudden braking, $n=\nm{n}$. Latency, one request at a time on the RTX Pro 6000:
+  gpt-oss-120b \nm{lat:gptoss}\,s, Qwen3.6-35B-A3B \nm{lat:qwen36}\,s, Gemma-4-31B
+  \nm{lat:gemma4}\,s, Qwen3.8-27B \nm{lat:qwen38}\,s;
+  $k_{\mathrm{nat}} = \lceil \text{latency}\times1\,\text{Hz}\rceil$.\par
+  \vspace{3mm}\small
+  \textbf{Speed beats size.} All four are safe when instant. At their real speed none helps
+  significantly; the fastest, gpt-oss-120b (\nm{lat:gptoss}\,s), comes closest
+  (\nm{e2cr:gptoss:hf:nat} vs \nm{cr:dqn:brake:x}, \nm{E2P:gptoss:hf:nat}).
+}
 \end{subcolumns}
+\block{A failure case: stale advice overrides the DQN}{
+  \begin{minipage}[c]{0.60\linewidth}
+    \fig{F6.pdf}{3.7in}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.38\linewidth}\small
+    Sudden braking, $k=4$, seed 14. The lead brakes at $t=9$. The LLM was asked at $t=8$,
+    just \emph{before} the braking. Its ``IDLE'' arrives at $t=12$, overrides the DQN's
+    SLOWER, and the car crashes. The filter rejects that advice on age, and the car survives.
+    {\footnotesize (An example, not the typical episode.)}
+  \end{minipage}
+}
+\block{Takeaways}{
+  \begin{minipage}[c]{0.47\linewidth}
+  \keybox{\textbf{Ask the LLM only if it can answer within about 1\,s.} Otherwise a faster
+    model, or predicting the scene $k$ steps ahead, beats a bigger model.}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.51\linewidth}\small
+  A freshness filter can't rescue slow advice; it only stops it from doing harm.\par\vspace{2mm}
+  \textbf{Limitations:} simulated delay; highway only; a weak DQN (part of why fresh advice
+  helps so much); one LLM in E1; the LLM-only driver idles while it waits.
+  \end{minipage}
+}
 \end{columns}
 \end{document}
