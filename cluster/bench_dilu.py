@@ -81,7 +81,10 @@ async def main_async(a):
 
     b = load_config()["backends"][a.model]
     gen = load_config().get("generation", {})
-    client = AsyncOpenAI(base_url=a.base_url, api_key="EMPTY", max_retries=0, timeout=600)
+    if b.get("api_key_env"):  # API backend (E3 reference): its own URL and key, latency from this machine
+        client = AsyncOpenAI(base_url=b["base_url"], api_key=os.environ[b["api_key_env"]], max_retries=2, timeout=600)
+    else:
+        client = AsyncOpenAI(base_url=a.base_url, api_key="EMPTY", max_retries=0, timeout=600)
     t0 = time.time()
     prompts = build_prompts(a.seq + 2 * a.conc)
     print(f"built {len(prompts)} DiLu prompts in {time.time() - t0:.0f} s", flush=True)
@@ -143,7 +146,8 @@ def main():
     ap.add_argument("--server-ready-s", type=float, default=None)
     a = ap.parse_args()
     here = Path(__file__).resolve().parent
-    a.hf_repo = yaml.safe_load(open(here / "models.yaml"))["models"][a.model]["hf_repo"]
+    models = yaml.safe_load(open(here / "models.yaml"))["models"]
+    a.hf_repo = models[a.model]["hf_repo"] if a.model in models else f"api:{a.model}"
     a.out = a.out or str(Path.home() / "llmdelay" / "results" / "bench" / f"{a.model}.json")
     try:
         import subprocess

@@ -17,12 +17,19 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-ORDER = ["qwen38-27b", "qwen36-35b-a3b", "gemma4-31b", "gptoss-120b"]
+ORDER = ["qwen38-27b", "qwen36-35b-a3b", "gemma4-31b", "gptoss-120b",
+         "gptoss-20b", "qwen35-9b", "qwen35-4b", "gemma4-e4b", "gpt4o-mini"]
+E3 = ["gptoss-20b", "qwen35-9b", "qwen35-4b", "gemma4-e4b", "gpt4o-mini"]  # fast models (2026-11-30)
 INFO = {  # from the model cards (report Table II)
     "qwen38-27b": {"label": "Qwen3.8-27B", "params": "27B dense", "quant": "FP8"},
     "qwen36-35b-a3b": {"label": "Qwen3.6-35B-A3B", "params": "35B MoE (3B active)", "quant": "FP8"},
     "gemma4-31b": {"label": "Gemma-4-31B", "params": "31B dense", "quant": "FP8 (RedHatAI)"},
     "gptoss-120b": {"label": "gpt-oss-120b", "params": "117B MoE (5.1B active)", "quant": "MXFP4"},
+    "gptoss-20b": {"label": "gpt-oss-20b", "params": "21B MoE (3.6B active)", "quant": "MXFP4"},
+    "qwen35-9b": {"label": "Qwen3.5-9B", "params": "9B dense", "quant": "BF16"},
+    "qwen35-4b": {"label": "Qwen3.5-4B", "params": "4B dense", "quant": "BF16"},
+    "gemma4-e4b": {"label": "Gemma-4-E4B", "params": "4B effective (8B with embeddings)", "quant": "BF16"},
+    "gpt4o-mini": {"label": "gpt-4o-mini (API)", "params": "undisclosed", "quant": "API, latency from the Mac"},
 }
 
 

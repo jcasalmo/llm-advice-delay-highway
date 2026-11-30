@@ -33,3 +33,29 @@ models:
     args: ["--reasoning-parser", "openai_gptoss"]
     modules: ["cuda/13.1.0"]       # flashinfer JIT-compiles the MXFP4 MoE kernels: needs nvcc
     extra_body: {reasoning_effort: low}
+
+  # ---- E3: fast / small models (2026-11-30). No official FP8 checkpoints for these, so BF16 (gpt-oss: MXFP4).
+  gptoss-20b:                     # MoE ~3.6B active, MXFP4 (13 GB). Same flags as gptoss-120b.
+    hf_repo: openai/gpt-oss-20b
+    path: ${SCRATCH}/gpt-oss-20b
+    args: ["--reasoning-parser", "openai_gptoss"]
+    modules: ["cuda/13.1.0"]
+    extra_body: {reasoning_effort: low}
+
+  qwen35-9b:                      # dense 9B, BF16; natively multimodal: text only
+    hf_repo: Qwen/Qwen3.5-9B
+    path: ${SCRATCH}/Qwen3.5-9B
+    args: ["--limit-mm-per-prompt", '{"image": 0, "video": 0}']
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+
+  qwen35-4b:                      # dense 4B, BF16; text only
+    hf_repo: Qwen/Qwen3.5-4B
+    path: ${SCRATCH}/Qwen3.5-4B
+    args: ["--limit-mm-per-prompt", '{"image": 0, "video": 0}']
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+
+  gemma4-e4b:                     # ~4B effective, BF16; text only, thinking off
+    hf_repo: google/gemma-4-E4B-it
+    path: ${SCRATCH}/gemma-4-E4B-it
+    args: ["--limit-mm-per-prompt", '{"image": 0, "audio": 0}']
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}

@@ -54,6 +54,16 @@ def as_list(x):
     return x if isinstance(x, list) else [x]
 
 
+def knat_for(llm: str) -> int:
+    """k_nat of a model from its benchmark JSON (cluster/bench_dilu.py): repo results/bench, else
+    ~/llmdelay/results/bench (where cluster jobs write it)."""
+    for d in (ROOT / "results" / "bench", Path.home() / "llmdelay" / "results" / "bench"):
+        f = d / f"{llm}.json"
+        if f.exists():
+            return int(json.loads(f.read_text())["k_nat"])
+    return None  # not benchmarked (yet): its k_nat cells are skipped
+
+
 def build_cells(cfg: dict, select=None, force_llm=None) -> list[dict]:
     cells = []
     for bi, b in enumerate(cfg["blocks"]):
@@ -62,6 +72,10 @@ def build_cells(cfg: dict, select=None, force_llm=None) -> list[dict]:
         scen_order = {s: i for i, s in enumerate(b["scenarios"])}
         for m, s, k, seed, llm in itertools.product(b["methods"], b["scenarios"], b.get("ks", [-1]),
                                                      parse_seeds(b["seeds"]), as_list(b.get("llm"))):
+            if k == "knat":  # the model's own delay (E3); skipped if the model has no benchmark yet
+                k = knat_for(force_llm or llm)
+                if k is None:
+                    continue
             c = {"method": m, "scenario": s, "seed": int(seed), "k": int(k), "block": b["name"]}
             if llm is not None:
                 c["llm"] = force_llm or llm

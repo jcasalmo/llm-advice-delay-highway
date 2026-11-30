@@ -148,6 +148,55 @@ rules". 28 of 30 seeds match exactly in each pair, with identical collisions in 
 diverged after an LLM cache miss: vLLM is not bit-deterministic under batching. Job 67017862: 360
 episodes in 10 min (0.17 GPU-h, ≈ $0.04), with most calls served from the E1 cache.
 
+## E3: fast models (2026-11-30): can a small model answer fast enough?
+
+Findings 1–2 say advice helps only within ~1–2 s. Latency ≈ output tokens ÷ decode speed, so E3 tries
+small and sparse models. Each model was benchmarked with real DiLu prompts (16 timed requests at
+concurrency 1, 192 at 96; `results/bench/<key>.json`), with k_nat = ceil(mean latency) as in E2. It
+then ran on brake, seeds 0–29, {LLM only, filtered hybrid} × k ∈ {0, 1, 2, k_nat}. Table:
+`results/summary/fast_model_table.csv` (paired McNemar vs the DQN per row); `latency_table.csv` now
+lists all nine models. `figures/F7.pdf` now shows all nine models. The four-model version on the poster
+is kept as `figures/F7_e2.pdf`.
+
+| model (served as) | latency mean / p90 | tokens out | decode tok/s | k_nat | LLM only k=0 → k_nat | filtered k=0 → k_nat |
+|---|---|---|---|---|---|---|
+| gpt-oss-20b (MXFP4) | 1.62 / 3.06 s | 397 | 242 | 2 | .13 → .67 | .10 → .73 |
+| Qwen3.5-4B (BF16) | 4.91 / 10.1 s | 575 | 120 | 5 | .60 → 1.00 | .40 → .63 |
+| Gemma-4-E4B (BF16) | 8.74 / 11.2 s | 901 | 98 | 9 | .17 → 1.00 | .17 → .63 |
+| gpt-4o-mini (API, from the Mac) | 6.44 / 7.45 s | 358 | 60 | 7 | .23 → 1.00 | .10 → .63 |
+| Qwen3.5-9B (BF16) | 18.2 / 27.5 s | 1 187 | 73 | 19 | dropped | dropped |
+| *E2 reference: gpt-oss-120b* | *1.87 / 2.66 s* | *313* | *171* | *2* | *.07 → .60* | *.00 → .50* |
+
+DQN alone: .63. Collision rates on brake, n = 30 per cell.
+
+11. **No fast model beats the DQN at its own speed.** At k_nat, every E3 filtered hybrid is the DQN
+    (.63, all advice rejected on age), except gpt-oss-20b. Its k_nat = 2 passes the age rule, and it
+    is *worse* (.73, p = 0.51). Every E3 LLM-only driver is at or above the DQN (gpt-oss-20b .67,
+    p = 1.0; the others 1.00, p = 0.001). The only model below the DQN at its own speed is still
+    gpt-oss-120b from E2 (.50, n.s.).
+12. **Smaller is not faster.** The 4B dense models (Qwen3.5-4B, Gemma-4-E4B) decode at only 98–120
+    tok/s in BF16 on the RTX Pro 6000. They write 575–900 tokens of DiLu reasoning, so they take
+    5–9 s, slower than the 120B MoE. Latency is set by tokens out ÷ decode speed. Sparse MoE models
+    with few active parameters (gpt-oss: 3.6–5.1B active, 170–240 tok/s) that write short answers
+    (300–400 tokens) are the only ones near 2 s. The API model is no faster (6.4 s from the Mac).
+    Qwen3.5-9B was dropped: with thinking off it still writes its own `<reasoning>` block, 33% of
+    replies hit the 2 000-token cap, and only 38.5% parsed before the check prompt (rule: drop if
+    < 80%).
+13. **Quality at k = 0 does not track size either.** Instant advice from gpt-oss-20b is as safe as
+    the big models (.10 filtered, .13 LLM only, both p ≤ 0.001 vs the DQN) and covers the most
+    ground of any driver (~725 m vs the DQN's 609 m). Gemma-4-E4B (.17/.17) and gpt-4o-mini
+    (.10/.23) are close. Qwen3.5-4B is the one weak model (LLM only .60, no better than the DQN).
+14. **One second faster would matter.** At k = 1 (what a ~1 s model would get), gpt-oss-20b is .37
+    LLM only (p = 0.057) and .40 filtered (p = 0.12). Gemma-4-E4B filtered is .33 (p = 0.049), the
+    only E3 cell beyond k = 0 that is significant. That is one test among many, so it is not strong
+    evidence. The shape matches E1 (Qwen3.8 on brake at k = 1: LLM only .23, filtered .23, unfiltered .13), and the gap between k = 1 and k = 2 is
+    where the benefit disappears. The practical target is a model that answers in ≤ 1 s: gpt-oss-20b
+    needs about a 1.6× speed-up (e.g. shorter reasoning or a faster GPU).
+
+Budget: 4 GPU jobs, 58.5 min (≈ 0.98 GPU-h, ≈ $0.23). gpt-4o-mini: $1.01 of API for k ∈ {0, 7}
+(k = 1, 2 would have cost ~$1.6 more, over the $2 cap). gpt-4.1-nano, the reference originally asked
+for, is retired (404 on 2026-11-30).
+
 ## Not done (Phase D, optional)
 
 Thinking on vs off for qwen38, a failure taxonomy of 20 unfiltered crashes. Both can replay most LLM

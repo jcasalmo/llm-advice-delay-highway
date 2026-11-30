@@ -314,9 +314,13 @@ def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False, name="
         print("  F7: no E2 rows yet, skipped")
         return
     methods = [m for m in ("llm_only", "hybrid_filtered") if m in set(model_table.method)]
-    fig, axes = plt.subplots(1, len(methods), figsize=(COL_W, 2.3) if col else POSTER["F7"], sharey=True,
+    n_models = model_table["model"].nunique()
+    size = ((COL_W, 3.7) if n_models > 4 else (COL_W, 2.3)) if col else ((8, 5.2) if n_models > 4 else POSTER["F7"])
+    fig, axes = plt.subplots(1, len(methods), figsize=size, sharey=True,
                              squeeze=False)
     dqn = main[(main.method == "dqn") & (main.scenario == "brake")]
+    many = model_table["model"].nunique() > 4  # E2 + E3: smaller markers, legend in model order
+    ms = (4.5 if col else 8) if many else 9
     for ax, m in zip(axes[0], methods):
         t = model_table[model_table.method == m]
         for model, g in t.groupby("model"):
@@ -328,11 +332,11 @@ def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False, name="
             if len(k0):
                 y0 = float(k0["collision_rate"].iloc[0])
                 ax.errorbar(lat, y0, yerr=[[y0 - k0["collision_lo"].iloc[0]], [k0["collision_hi"].iloc[0] - y0]],
-                            fmt=mk, mfc="white", mec=colr, ecolor=colr, ms=9, mew=2, capsize=2, zorder=3)
+                            fmt=mk, mfc="white", mec=colr, ecolor=colr, ms=ms, mew=2 if not (many and col) else 1.5, capsize=2, zorder=3)
             if len(kn):
                 y1 = float(kn["collision_rate"].iloc[0])
                 ax.errorbar(lat, y1, yerr=[[y1 - kn["collision_lo"].iloc[0]], [kn["collision_hi"].iloc[0] - y1]],
-                            fmt=mk, color=colr, ms=9, capsize=2, zorder=4, label=f"{lab} (k_nat = {int(kn.k.iloc[0])})")
+                            fmt=mk, color=colr, ms=ms, capsize=2, zorder=4, label=f"{lab} (k_nat = {int(kn.k.iloc[0])})")
                 if len(k0):
                     ax.annotate("", xy=(lat, y1), xytext=(lat, y0),
                                 arrowprops=dict(arrowstyle="->", color=colr, lw=1.6, shrinkA=6, shrinkB=6))
@@ -357,9 +361,21 @@ def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False, name="
         ax.set_ylim(-0.02, 1.02)
     axes[0][0].set_ylabel("Collision rate (sudden braking)")
     h, l = axes[0][0].get_legend_handles_labels()
+    if many:  # DQN first, then E2 models, then E3 (MODEL order)
+        order = {lab: i for i, lab in enumerate(["DQN only"] + [v[0] for v in MODEL.values()])}
+        hl = sorted(zip(h, l), key=lambda x: order.get(x[1].split(" (k_nat")[0], 99))
+        h, l = [x[0] for x in hl], [x[1] for x in hl]
+    if many and col:  # legend under the panels
+        fig.legend(h, l, loc="lower center", ncol=2, frameon=False, bbox_to_anchor=(0.5, 0.0),
+                   fontsize=plt.rcParams["legend.fontsize"] * 0.75, handletextpad=0.3, columnspacing=0.8, markerscale=0.8)
+        fig.tight_layout(rect=(0, 0.26, 1, 1))
+        fig.text(0.5, 0.255, "hollow = instant (k = 0), filled = at its real speed (k = k_nat)",
+                 ha="center", va="top", fontsize=plt.rcParams["font.size"] * 0.7, color="0.4")
+        save(fig, name, out)
+        return
     fig.legend(h, l, loc="upper center", ncol=3 if not col else 2, frameon=False, bbox_to_anchor=(0.5, 1.0),
                fontsize=plt.rcParams["legend.fontsize"] * (0.75 if col else 0.9))
-    fig.tight_layout(rect=(0, 0.03, 1, 0.93 if not col else 0.82))
+    fig.tight_layout(rect=(0, 0.03, 1, (0.88 if many else 0.93) if not col else 0.82))
     fig.text(0.995, 0.005, "hollow = instant (k = 0), filled = at its real speed (k = k_nat)",
              ha="right", va="bottom", fontsize=plt.rcParams["font.size"] * 0.75, color="0.4")
     save(fig, name, out)

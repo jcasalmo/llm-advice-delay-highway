@@ -1,0 +1,40 @@
+{
+ "model": "gpt4o-mini",
+ "hf_repo": "api:gpt4o-mini",
+ "gpu": "unknown",
+ "vllm": null,
+ "server_ready_s": null,
+ "job": null,
+ "date": "2026-11-30T05:48:38-0500",
+ "prompts": "real DiLu (describer + bge top-3 memories), seeds 200+",
+ "seq": {
+  "n": 16,
+  "latency_mean": 6.437288731656736,
+  "latency_p50": 6.3503790413960814,
+  "latency_p90": 7.449373104376718,
+  "latency_min": 4.820281917229295,
+  "latency_max": 9.045111041981727,
+  "tokens_in_mean": 2930.875,
+  "tokens_out_mean": 386,
+  "parse_ok_rate": 1.0,
+  "finish_length_rate": 0.0
+ },
+ "conc": {
+  "n": 32,
+  "latency_mean": 9.316127460959251,
+  "latency_p50": 8.892855667043477,
+  "latency_p90": 13.665523425256833,
+  "latency_min": 4.453149999957532,
+  "latency_max": 15.03434474999085,
+  "tokens_in_mean": 3209.71875,
+  "tokens_out_mean": 344.28125,
+  "parse_ok_rate": 1.0,
+  "finish_length_rate": 0.0,
+  "concurrency": 16,
+  "wall_s": 24.342810250353068,
+  "calls_per_s": 1.3145565228869116,
+  "out_tok_per_s": 452.5771628951595
+ },
+ "k_nat": 7,
+ "k_nat_p90": 8
+}

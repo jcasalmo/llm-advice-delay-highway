@@ -1,0 +1,16 @@
+# E3, fast/small models (2026-11-30): brake, eval seeds 0-29, {LLM only, filtered hybrid} x k in {0, 1, 2, k_nat}.
+# "knat" = the model's own k_nat from results/bench/<llm>.json (ceil of mean concurrency-1 latency, as E2);
+# duplicate cells (k_nat in {0,1,2}) run once. One GPU job per model: cluster/fast_job.sh benchmarks first.
+#   sbatch --job-name=c-e3-<key> cluster/with_server.sbatch <key> bash cluster/fast_job.sh <key>
+processes: 16
+threads: 8
+trace: true
+
+blocks:
+  - name: e3_fast
+    methods: [llm_only, hybrid_filtered]
+    scenarios: [brake]
+    ks: [0, 1, 2, knat]
+    seeds: "0-29"
+    llm: [gptoss-20b, qwen35-9b, qwen35-4b, gemma4-e4b, gpt4o-mini]
+    extra: {base: dqn, advisor: dilu, filter: full}

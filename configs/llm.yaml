@@ -42,6 +42,36 @@ backends:
     extra_body: {reasoning_effort: low}
     price_in: 0
     price_out: 0
+  gptoss-20b:                         # E3 fast model
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: gptoss-20b
+    extra_body: {reasoning_effort: low}
+    price_in: 0
+    price_out: 0
+  qwen35-9b:                         # E3 fast model
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: qwen35-9b
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    price_in: 0
+    price_out: 0
+  qwen35-4b:                         # E3 fast model
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: qwen35-4b
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    price_in: 0
+    price_out: 0
+  gemma4-e4b:                         # E3 fast model
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: gemma4-e4b
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    price_in: 0
+    price_out: 0
+  gpt4o-mini:                   # E3 API reference (latency measured from the Mac). gpt-4.1-nano was
+    base_url: "https://api.openai.com/v1"   # retired (404 on 2026-11-30); gpt-4o-mini is the closest small non-reasoning model
+    model: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+    price_in: 0.15          # list price
+    price_out: 0.60
   gpt41-mini:
     base_url: "https://api.openai.com/v1"
     model: gpt-4.1-mini
