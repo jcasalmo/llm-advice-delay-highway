@@ -382,6 +382,71 @@ def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False, name="
     save(fig, name, out)
 
 
+# ---------------- F7, report column version (v2): every text >= 7 pt at 3.5 in, + gpt-4o-mini short answer ----------------
+SHORT_LAB = {  # compact legend labels (the caption carries k_nat)
+    "qwen38-27b": "Qwen3.8-27B", "qwen36-35b-a3b": "Qwen3.6-35B", "gemma4-31b": "Gemma-4-31B",
+    "gptoss-120b": "gpt-oss-120b", "gptoss-20b": "gpt-oss-20b", "qwen35-4b": "Qwen3.5-4B",
+    "gemma4-e4b": "Gemma-4-E4B", "gpt4o-mini": "gpt-4o-mini", "gpt4o-mini-short": "gpt-4o-mini, short answer",
+}
+STAR = "#C2185B"   # gpt-4o-mini short answer: the one significant win at real speed
+
+
+def fig_F7_col(model_table: pd.DataFrame, short: pd.DataFrame, main: pd.DataFrame, out, name="F7"):
+    PT = 7.0  # minimum text size (pt) at 3.5 in
+    t = model_table.copy()
+    if len(short):
+        s = short[(short.get("scenario", "brake") == "brake") & (short.model == "gpt4o-mini-short")]
+        s = s[s.method.isin(["llm_only", "hybrid_filtered"]) & ((s.k == 0) | s.is_k_nat.astype(bool))]
+        t = pd.concat([t, s], ignore_index=True)
+    methods = ("llm_only", "hybrid_filtered")
+    fig, axes = plt.subplots(1, 2, figsize=(COL_W, 3.3), sharey=True)
+    dqn = main[(main.method == "dqn") & (main.scenario == "brake")]
+    order = list(SHORT_LAB)
+    for ax, m in zip(axes, methods):
+        for model in [x for x in order if x in set(t.model)]:
+            g = t[(t.model == model) & (t.method == m)]
+            if not len(g):
+                continue
+            star = model == "gpt4o-mini-short"
+            colr = STAR if star else MODEL.get(model, (model, "0.3"))[1]
+            mk = "*" if star else ("s" if model in E3_MODELS else "o")
+            ms = 8.5 if star else 4.5
+            lat = float(g["latency_mean_s"].iloc[0])
+            k0, kn = g[g.k == 0], g[g.is_k_nat.astype(bool)]
+            for kk, hollow in ((k0, True), (kn, False)):
+                if not len(kk):
+                    continue
+                y = float(kk["collision_rate"].iloc[0])
+                ax.errorbar(lat, y, yerr=[[y - kk["collision_lo"].iloc[0]], [kk["collision_hi"].iloc[0] - y]],
+                            fmt=mk, ms=ms, mew=1.1, capsize=0, elinewidth=0.8, zorder=5 if star else 3,
+                            mfc="white" if hollow else colr, mec=colr, ecolor=colr,
+                            label=None if hollow else SHORT_LAB[model])
+            if len(k0) and len(kn):
+                ax.annotate("", xy=(lat, float(kn.collision_rate.iloc[0])), xytext=(lat, float(k0.collision_rate.iloc[0])),
+                            arrowprops=dict(arrowstyle="->", color=colr, lw=0.9, shrinkA=4, shrinkB=4))
+        if len(dqn):
+            ax.axhline(float(dqn["collision_rate"].iloc[0]), color=METHOD["dqn"][1], ls="--", lw=1.0, label="DQN only")
+        ax.set_xscale("log")
+        ax.set_xlim(0.5, 35)
+        ax.set_xticks([0.5, 1, 2, 5, 10, 20])
+        ax.set_xticklabels(["0.5", "1", "2", "5", "10", "20"])
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.tick_params(labelsize=PT)
+        ax.set_xlabel("LLM latency (s)", fontsize=PT + 0.5)
+        ax.set_title(METHOD[m][0], fontsize=PT + 1)
+        ax.set_ylim(-0.03, 1.03)
+    axes[0].set_ylabel("Collision rate (brake)", fontsize=PT + 0.5)
+    h, l = axes[0].get_legend_handles_labels()
+    # marker-meaning entries replace the old grey footnote
+    h += [matplotlib.lines.Line2D([], [], marker="o", ls="", mfc="white", mec="0.35", ms=4.5),
+          matplotlib.lines.Line2D([], [], marker="o", ls="", color="0.35", ms=4.5)]
+    l += ["hollow: instant (k = 0)", "filled: own speed (k = k_nat)"]
+    fig.legend(h, l, loc="lower center", ncol=2, frameon=False, bbox_to_anchor=(0.5, 0.0), fontsize=PT,
+               handletextpad=0.2, columnspacing=0.6, labelspacing=0.25, borderaxespad=0.1)
+    fig.tight_layout(rect=(0, 0.255, 1, 1), w_pad=0.6)
+    save(fig, name, out)
+
+
 # ---------------- F8: filter ablation (brake) ----------------
 ABL = {  # rules -> label, colour, marker
     "none": ("No filter", METHOD["hybrid_unfiltered"][1], "s"),
@@ -510,6 +575,7 @@ def main(argv=None):
     ap.add_argument("--raw", nargs="*", default=None, help="row files with traces (F6); default: grid_main/*.jsonl")
     ap.add_argument("--only", default=None)
     ap.add_argument("--scenarios", action="store_true")
+    ap.add_argument("--col-only", action="store_true", help="only the report-column versions (figures/col/)")
     a = ap.parse_args(argv)
     out, summ = Path(a.out), Path(a.summary)
     only = set(a.only.split(",")) if a.only else None
@@ -522,7 +588,8 @@ def main(argv=None):
     model_t = pd.read_csv(summ / "model_table.csv") if (summ / "model_table.csv").exists() and \
         (summ / "model_table.csv").stat().st_size > 1 else pd.DataFrame()
     raw = a.raw if a.raw is not None else sorted(str(p) for p in (ROOT / "results" / "raw").glob("grid_main/*.jsonl"))
-    for col, o, scale in ((False, out, 1.0), (True, out / "col", 0.72)):
+    variants = ((False, out, 1.0), (True, out / "col", 0.72))
+    for col, o, scale in (variants[1:] if a.col_only else variants):
         style(scale)
         print(f"{'column' if col else 'poster'} versions -> {o}")
         if not main_t.empty:
@@ -544,7 +611,12 @@ def main(argv=None):
             fast_t = pd.read_csv(summ / "fast_model_table.csv") if (summ / "fast_model_table.csv").exists() else pd.DataFrame()
             if len(fast_t):
                 fast_t = fast_t[(fast_t.k == 0) | fast_t.is_k_nat.astype(bool)]
-                fig_F7(pd.concat([model_t, fast_t], ignore_index=True), main_or_empty, o, col, name="F7")
+                if col:  # report column (v2): >= 7 pt text, compact legend, + gpt-4o-mini short answer (E4)
+                    sp = summ / "short_prompt_table.csv"
+                    fig_F7_col(pd.concat([model_t, fast_t], ignore_index=True),
+                               pd.read_csv(sp) if sp.exists() else pd.DataFrame(), main_or_empty, o)
+                else:
+                    fig_F7(pd.concat([model_t, fast_t], ignore_index=True), main_or_empty, o, col, name="F7")
             else:
                 fig_F7(model_t, main_or_empty, o, col, name="F7")
         if want("F9"):
