@@ -175,6 +175,8 @@ def main() -> None:
     dq = main_t[main_t.method == "dqn"]
     nm["spd:dqn:min"] = f"{dq.avg_speed_mean.min():.0f}"
     nm["spd:dqn:max"] = f"{dq.avg_speed_mean.max():.0f}"
+    half = ((main_t.collision_hi - main_t.collision_lo) / 2).max()
+    nm["cihalf:max"] = f"{half:.2f}"[1:]
 
     # ---- paired tests ----
     for _, r in tests.iterrows():
@@ -217,6 +219,11 @@ def main() -> None:
         nm[f"tok:{mk}"] = f"{r.tokens_out_mean_all:.0f}"
         nm[f"tps:{mk}"] = f"{r.decode_tok_s:.0f}"
         nm[f"capped:{mk}"] = pct(r.hit_max_tokens_rate)
+    import math
+    for _, r in lat_t.iterrows():
+        nm[f"knatp90:{M_KEY[r.model]}"] = str(math.ceil(r.latency_p90_s))
+    nm["ntimed:min"] = str(int(lat_t.n_timed.min()))
+    nm["ntimed:max"] = str(int(lat_t.n_timed.max()))
     open_ = lat_t[~lat_t.model.str.startswith("gpt4o")]
     nm["lat:min"] = f"{open_.latency_mean_s.min():.1f}"
     nm["lat:max"] = f"{open_.latency_mean_s.max():.1f}"

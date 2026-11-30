@@ -7,13 +7,13 @@ LLM drivers can reason about traffic in words, but they are slow. We study what 
 **Results** (3 840 episodes; findings 1–18 in `results/summary/FINDINGS.md`):
 
 - Fresh advice cuts collisions sharply: dense traffic goes from .83 to .10 (p < 0.001).
-- The benefit is gone by a delay of about 2 s.
-- The filter keeps the hybrid from ever being worse than the DQN alone, but it cannot rescue stale advice (H2 is not supported).
+- The benefit is gone by a delay of about 2 s: at k = 2 no hybrid differs significantly from the DQN (only the LLM alone in dense traffic still does, .53 vs .83).
+- Beyond its age limit (k ≥ 4 here) the filter falls back to the DQN, so stale advice cannot hurt; within the limit it can (k = 2, braking: 447 vs 609 m, p = 0.013). It never rescues stale advice (H2 is not supported).
 - The ablation shows the age rule is what makes the filter safe. Without it, the scene and TTC checks still pass 37% of stale advice at k = 4 (.70 collisions vs the DQN's .63). The scene rule discards stale but cautious advice, which is why the full filter collides more often than no filter at k = 2 (.60 vs .47, n.s.).
 - No model beats the DQN at its own speed. The open models answer in 1.6–21.9 s. The closest is gpt-oss-120b (1.9 s): .50 vs .63, p = 0.34.
-- Smaller is not faster. The 4B dense models take 5–9 s, because they write 575–901 tokens at only 98–120 tokens/s. Only the sparse gpt-oss models get near 2 s. The length of the reasoning, not model size, sets the latency.
+- Smaller is not faster. The 4B dense models take 5–9 s, because they write 575–901 tokens at only 98–120 tokens/s. Only the sparse gpt-oss models get near 2 s. Output length and decode speed, not total parameter count, set the latency.
 - With a short-answer prompt (E4), gpt-4o-mini drops from 6.4 s to 0.78 s (k_nat = 1), and at its own speed it beats the DQN: braking .10 vs .63 (filtered hybrid and LLM only), dense .37 vs .83 (filtered hybrid), all p < 0.001. The cost is in dense traffic, where the LLM alone at k = 0 collides in .30 (Qwen3.8 with reasoning: .10); the filtered hybrid stays at .07. Caveat: this is an API model, with latency measured over the network from one Mac, and the open models' E4 runs are pending.
-- Takeaway: fresh advice helps only within about a second; reasoning length, not model size, sets the latency; with a short-answer prompt a cheap model beats the DQN at its real speed.
+- Takeaway: fresh advice helps only within about a second; output length and decode speed (active parameters, weight format), not total parameter count, set the latency; in our tests, with a short-answer prompt a cheap API model beat the DQN at its real speed.
 
 | | |
 |---|---|
