@@ -1,0 +1,18 @@
+# E5, delay compensation by scene prediction (A's llmdelay.predict; methods *_pred): the query describes the
+# scene predicted for the arrival step. brake + dense, eval seeds 0-29, k in {2, 4, 8}.
+# Run per LLM backend (qwen38-27b, and the best fast model from E3/E4), see cluster/queue_e4_e5.sh:
+#   sbatch cluster/with_server.sbatch <served model> bash -c "mkdir -p results/raw/grid_e5 && python scripts/run_grid.py \
+#       --config configs/grid_e5.yaml --llm <backend> --out results/raw/grid_e5/<backend>_0of1.jsonl"
+# The unpredicted twins (hybrid_*, llm_only at the same k) are the E1/E2/E3/E4 rows.
+processes: 16
+threads: 8
+trace: true
+
+blocks:
+  - name: e5_pred
+    methods: [hybrid_filtered_pred, hybrid_unfiltered_pred, llm_only_pred]
+    scenarios: [brake, dense]
+    ks: [2, 4, 8]
+    seeds: "0-29"
+    llm: [qwen38-27b, gptoss-20b, gptoss-120b, gptoss-20b-short, gptoss-120b-short, qwen36-35b-a3b-short, qwen38-27b-short]
+    extra: {base: dqn, advisor: dilu, filter: full}

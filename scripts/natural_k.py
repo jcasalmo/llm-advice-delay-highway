@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ORDER = ["qwen38-27b", "qwen36-35b-a3b", "gemma4-31b", "gptoss-120b",
          "gptoss-20b", "qwen35-9b", "qwen35-4b", "gemma4-e4b", "gpt4o-mini"]
 E3 = ["gptoss-20b", "qwen35-9b", "qwen35-4b", "gemma4-e4b", "gpt4o-mini"]  # fast models (2026-11-30)
+SHORT = ["qwen38-27b-short", "qwen36-35b-a3b-short", "gptoss-120b-short", "gptoss-20b-short", "gpt4o-mini-short"]  # E4
+ORDER += SHORT
 INFO = {  # from the model cards (report Table II)
     "qwen38-27b": {"label": "Qwen3.8-27B", "params": "27B dense", "quant": "FP8"},
     "qwen36-35b-a3b": {"label": "Qwen3.6-35B-A3B", "params": "35B MoE (3B active)", "quant": "FP8"},
@@ -33,6 +35,14 @@ INFO = {  # from the model cards (report Table II)
 }
 
 
+def _info(model: str) -> dict:
+    if model.endswith("-short") and model[:-6] in INFO:
+        i = dict(INFO[model[:-6]])
+        i["label"] += " (short)"
+        return i
+    return INFO.get(model, {})
+
+
 def load() -> pd.DataFrame:
     rows = []
     for f in sorted((ROOT / "results" / "bench").glob("*.json")):
@@ -43,7 +53,7 @@ def load() -> pd.DataFrame:
         tok_s = s["tokens_out_mean"] / s["latency_mean"]
         est = out_all / tok_s
         rows.append({
-            "model": d["model"], **INFO.get(d["model"], {}), "hf_repo": d["hf_repo"],
+            "model": d["model"], **_info(d["model"]), "hf_repo": d["hf_repo"],
             "latency_mean_s": round(s["latency_mean"], 2), "latency_p50_s": round(s["latency_p50"], 2),
             "latency_p90_s": round(s["latency_p90"], 2), "n_timed": s["n"],
             "tokens_in_mean": round(s["tokens_in_mean"]), "tokens_out_mean_all": round(out_all),

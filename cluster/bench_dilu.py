@@ -24,7 +24,7 @@ from pathlib import Path
 import yaml
 
 
-def build_prompts(n: int) -> list[dict]:
+def build_prompts(n: int, backend: str | None = None) -> list[dict]:
     from llmdelay.env import make_env
     from llmdelay.llm.dilu import DiLuAdvisor
     from llmdelay.llm.client import LLMClient, load_config
@@ -34,7 +34,7 @@ def build_prompts(n: int) -> list[dict]:
     cfg = load_config()
     # any backend works for building messages; use a throwaway in-memory-ish cache
     cache = LLMCache(Path(os.environ.get("TMPDIR", "/tmp")) / f"bench_prompts_{os.getpid()}.sqlite")
-    adv = DiLuAdvisor(client=LLMClient(cfg["default"], cfg, cache=cache))
+    adv = DiLuAdvisor(client=LLMClient(backend or cfg["default"], cfg, cache=cache))  # backend's prompt variant
     out, seed = [], 200
     while len(out) < n:
         for scen in ("dense", "brake", "aggressive"):
@@ -86,14 +86,14 @@ async def main_async(a):
     else:
         client = AsyncOpenAI(base_url=a.base_url, api_key="EMPTY", max_retries=0, timeout=600)
     t0 = time.time()
-    prompts = build_prompts(a.seq + 2 * a.conc)
+    prompts = build_prompts(a.seq + 2 * a.conc, a.model)
     print(f"built {len(prompts)} DiLu prompts in {time.time() - t0:.0f} s", flush=True)
 
     async def one(p):
         t = time.perf_counter()
         r = await client.chat.completions.create(model=b["model"], messages=p["messages"],
                                                  temperature=float(gen.get("temperature", 0)),
-                                                 max_tokens=int(gen.get("max_tokens", 2000)),
+                                                 max_tokens=int(b.get("max_tokens") or gen.get("max_tokens", 2000)),
                                                  extra_body=b.get("extra_body") or None)
         dt = time.perf_counter() - t
         m = r.choices[0].message
@@ -147,7 +147,8 @@ def main():
     a = ap.parse_args()
     here = Path(__file__).resolve().parent
     models = yaml.safe_load(open(here / "models.yaml"))["models"]
-    a.hf_repo = models[a.model]["hf_repo"] if a.model in models else f"api:{a.model}"
+    served = yaml.safe_load(open(here.parent / "configs" / "llm.yaml"))["backends"][a.model]["model"]
+    a.hf_repo = models[served]["hf_repo"] if served in models else f"api:{served}"
     a.out = a.out or str(Path.home() / "llmdelay" / "results" / "bench" / f"{a.model}.json")
     try:
         import subprocess

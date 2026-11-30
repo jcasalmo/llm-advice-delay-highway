@@ -72,6 +72,55 @@ backends:
     api_key_env: OPENAI_API_KEY
     price_in: 0.15          # list price
     price_out: 0.60
+  # ---- E4: short-answer prompt (same served model, `prompt: short`; distinct backend key = distinct cache keys)
+  qwen38-27b-short:
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: qwen38-27b
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    prompt: short
+    max_tokens: 16
+    price_in: 0
+    price_out: 0
+  qwen36-35b-a3b-short:
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: qwen36-35b-a3b
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    prompt: short
+    max_tokens: 16
+    price_in: 0
+    price_out: 0
+  gptoss-120b-short:
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: gptoss-120b
+    extra_body: {reasoning_effort: low}
+    prompt: short
+    max_tokens: 1024   # hidden reasoning counts against max_tokens
+    price_in: 0
+    price_out: 0
+  gptoss-20b-short:
+    base_url: "${LLM_BASE_URL:-http://localhost:8000/v1}"
+    model: gptoss-20b
+    extra_body: {reasoning_effort: low}
+    prompt: short
+    max_tokens: 1024   # hidden reasoning counts against max_tokens
+    price_in: 0
+    price_out: 0
+  gpt4o-mini-short:                # E4 Mac validation
+    base_url: "https://api.openai.com/v1"
+    model: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+    prompt: short
+    max_tokens: 16
+    price_in: 0.15
+    price_out: 0.6
+  gpt41-mini-short:                # E4 Mac validation
+    base_url: "https://api.openai.com/v1"
+    model: gpt-4.1-mini
+    api_key_env: OPENAI_API_KEY
+    prompt: short
+    max_tokens: 16
+    price_in: 0.4
+    price_out: 1.6
   gpt41-mini:
     base_url: "https://api.openai.com/v1"
     model: gpt-4.1-mini

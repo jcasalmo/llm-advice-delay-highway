@@ -1,0 +1,16 @@
+# E4, short-answer prompt (2026-11-30): brake, eval seeds 0-29, {LLM only, filtered hybrid} x k in {0, 1, k_nat}.
+# Backends <model>-short in configs/llm.yaml (prompt: short). "knat" = ceil(mean concurrency-1 latency) from
+# results/bench/<model>-short.json (cluster/short_job.sh benchmarks first). Duplicate cells run once.
+#   sbatch --job-name=c-e4-<model> cluster/with_server.sbatch <model> bash cluster/short_job.sh <model>
+processes: 16
+threads: 8
+trace: true
+
+blocks:
+  - name: e4_short
+    methods: [llm_only, hybrid_filtered]
+    scenarios: [brake]
+    ks: [0, 1, knat]
+    seeds: "0-29"
+    llm: [qwen38-27b-short, gptoss-120b-short, gptoss-20b-short, qwen36-35b-a3b-short, gpt4o-mini-short]
+    extra: {base: dqn, advisor: dilu, filter: full}

@@ -6,6 +6,7 @@ files), keeps the last row per cell_key, and writes results/summary/:
   model_table.csv   E2: model x method x k on brake (k_nat marked), with latency and k_nat
   paired_tests.csv  filtered vs unfiltered (and vs DQN) on the same seeds: McNemar + Wilcoxon
   fast_model_table.csv  E3 fast models (results/raw/grid_fast) on brake, paired McNemar vs the DQN
+  short_prompt_table.csv  E4 short-answer prompt (results/raw/grid_short), vs the DQN and vs the CoT prompt
   ablation_table.csv  filter rule sets on brake (results/raw/grid_ablation), paired vs DQN and unfiltered
   cells_run.csv     n per cell (what actually ran)
 Per cell: n, collision rate + Wilson 95% CI, distance / avg speed / steps + bootstrap 95% CI
@@ -239,6 +240,57 @@ def main(argv=None):
         with pd.option_context("display.width", 220, "display.max_rows", 60):
             print(ft[["model", "method", "k", "is_k_nat", "n", "collision_rate", "collision_lo", "collision_hi",
                       "distance_mean", "latency_mean_s", "vs_dqn_mcnemar_p"]].round(3).to_string(index=False))
+
+    # E4: short-answer prompt (results/raw/grid_short), brake, k in {0,1,k_nat}; vs the DQN, and vs the same
+    # model's DiLu (chain-of-thought) answers at k = 0 on the same seeds
+    short = load_rows(sorted((ROOT / "results" / "raw").glob("grid_short/*.jsonl")))
+    if len(short):
+        short["k"] = short["k"].astype(int)
+        st = table(short, ["llm", "method", "k"])
+        st["base_model"] = st["llm"].str.replace("-short", "", regex=False)
+        st["is_k_nat"] = st.apply(lambda r: r["k"] == knat.get(r["llm"]), axis=1)
+        for c in ("latency_mean_s", "latency_p90_s", "tokens_out_mean_all", "decode_tok_s", "k_nat", "parse_ok_rate"):
+            st[c] = st["llm"].map(lat[c]) if c in lat else np.nan
+            st[f"cot_{c}"] = st["base_model"].map(lat[c]) if c in lat else np.nan
+        dqn_b = df[(df.method == "dqn") & (df.scenario == "brake")]
+        cot_all = pd.concat([df, fast], ignore_index=True) if len(fast) else df
+        cot_all = cot_all[(cot_all.scenario == "brake") & cot_all.method.isin(["llm_only", "hybrid_filtered"])]
+        cot_all = cot_all[cot_all["filter"].fillna("full") == "full"] if "filter" in cot_all else cot_all
+        extra = []
+        for (llm, m), g in short.groupby(["llm", "method"]):
+            base = llm.replace("-short", "")
+            t = paired_tests(g, dqn_b, m, "dqn", match_k=False)
+            for _, r in t.iterrows():
+                extra.append({"llm": llm, "method": m, "k": int(r["k"]), "dqn_collision": r["coll_b"],
+                              "only_model_crash": r["a_only_crash"], "only_dqn_crash": r["b_only_crash"],
+                              "vs_dqn_mcnemar_p": r["mcnemar_p"], "vs_dqn_dist_diff": r["dist_diff_mean"],
+                              "vs_dqn_wilcoxon_p": r["wilcoxon_p"]})
+            c = cot_all[(cot_all.llm == base) & (cot_all.method == m)]
+            for k in sorted(g.k.unique()):
+                ck = c[c.k == k]
+                if not len(ck):
+                    continue
+                t2 = paired_tests(g[g.k == k], ck, "short", "cot")
+                if len(t2):
+                    r = t2.iloc[0]
+                    extra.append({"llm": llm, "method": m, "k": int(k), "cot_collision_same_k": r["coll_b"],
+                                  "vs_cot_mcnemar_p": r["mcnemar_p"], "vs_cot_dist_diff": r["dist_diff_mean"],
+                                  "vs_cot_wilcoxon_p": r["wilcoxon_p"]})
+            kc = knat.get(base)
+            ck = c[c.k == kc] if kc is not None else c.iloc[0:0]
+            if len(ck):
+                extra.append({"llm": llm, "method": m, "k": int(g.k.min()), "cot_k_nat": kc,
+                              "cot_collision_at_cot_k_nat": float(ck.collision.astype(bool).mean())})
+        if extra:
+            ex = pd.DataFrame(extra).groupby(["llm", "method", "k"], as_index=False).first()
+            st = st.merge(ex, on=["llm", "method", "k"], how="left")
+        st = st.rename(columns={"llm": "model"})
+        st.to_csv(out / "short_prompt_table.csv", index=False)
+        with pd.option_context("display.width", 240, "display.max_rows", 80):
+            cols = [c for c in ("model", "method", "k", "is_k_nat", "n", "collision_rate", "distance_mean",
+                                "latency_mean_s", "cot_latency_mean_s", "vs_dqn_mcnemar_p", "cot_collision_same_k",
+                                "vs_cot_mcnemar_p", "cot_collision_at_cot_k_nat") if c in st]
+            print(st[cols].round(3).to_string(index=False))
 
     E = df[df.llm == a.main_llm]
     sub = lambda m: E[E.method == m]

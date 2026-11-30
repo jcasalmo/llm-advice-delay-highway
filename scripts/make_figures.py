@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import matplotlib
+import matplotlib.lines
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -428,6 +429,55 @@ def fig_F8(abl: pd.DataFrame, main: pd.DataFrame, out, col=False):
     save(fig, "F8_ablation", out)
 
 
+# ---------------- F9: CoT vs short-answer prompt at each model's own speed (E4) ----------------
+def fig_F9(cot: pd.DataFrame, short: pd.DataFrame, main: pd.DataFrame, out, col=False):
+    if short.empty:
+        print("  F9: no short_prompt_table.csv, skipped")
+        return
+    methods = [m for m in ("llm_only", "hybrid_filtered") if m in set(short.method)]
+    fig, axes = plt.subplots(1, len(methods), figsize=(COL_W, 3.3) if col else (8, 4.4), sharey=True, squeeze=False)
+    dqn = main[(main.method == "dqn") & (main.scenario == "brake")]
+    ms = 5 if col else 8
+    for ax, m in zip(axes[0], methods):
+        ax.axvspan(0.1, 1.0, color="0.92", zorder=0)
+        for model, g in short[short.method == m].groupby("model"):
+            base = model.replace("-short", "")
+            lab, colr = MODEL.get(base, (base, "0.3"))
+            s = g[g.is_k_nat.astype(bool)]
+            c = cot[(cot.model == base) & (cot.method == m) & cot.is_k_nat.astype(bool)]
+            if not len(s):
+                continue
+            xs, ys = float(s.latency_mean_s.iloc[0]), float(s.collision_rate.iloc[0])
+            ax.errorbar(xs, ys, yerr=[[ys - s.collision_lo.iloc[0]], [s.collision_hi.iloc[0] - ys]], fmt="D",
+                        color=colr, ms=ms, capsize=2, zorder=4, label=f"{lab}")
+            if len(c):
+                xc, yc = float(c.latency_mean_s.iloc[0]), float(c.collision_rate.iloc[0])
+                ax.plot(xc, yc, "o", mfc="white", mec=colr, ms=ms, mew=1.5, zorder=3)
+                ax.annotate("", xy=(xs, ys), xytext=(xc, yc),
+                            arrowprops=dict(arrowstyle="->", color=colr, lw=1.2, alpha=0.7, shrinkA=5, shrinkB=5))
+        if len(dqn):
+            ax.axhline(float(dqn["collision_rate"].iloc[0]), color=METHOD["dqn"][1], ls="--", lw=1.2, label="DQN only")
+        ax.set_xscale("log")
+        ax.set_xlim(0.15, 35)
+        ax.set_xticks([0.2, 0.5, 1, 2, 5, 10, 20])
+        ax.set_xticklabels(["0.2", "0.5", "1", "2", "5", "10", "20"])
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.set_xlabel("LLM latency (s, log)")
+        ax.set_title(METHOD[m][0])
+        ax.set_ylim(-0.02, 1.02)
+    axes[0][0].set_ylabel("Collision rate at own k_nat (brake)")
+    h, l = axes[0][0].get_legend_handles_labels()
+    h += [matplotlib.lines.Line2D([], [], marker="o", ls="", mfc="white", mec="0.3", ms=ms),
+          matplotlib.lines.Line2D([], [], marker="D", ls="", color="0.3", ms=ms)]
+    l += ["DiLu chain of thought", "Short answer"]
+    fig.legend(h, l, loc="upper center", ncol=4 if not col else 2, frameon=False, bbox_to_anchor=(0.5, 1.0),
+               fontsize=plt.rcParams["legend.fontsize"] * (0.72 if col else 0.9))
+    fig.tight_layout(rect=(0, 0.02, 1, 0.80 if not col else 0.70))
+    fig.text(0.995, 0.003, "shaded: answers within 1 s (k_nat = 1)", ha="right", va="bottom",
+             fontsize=plt.rcParams["font.size"] * 0.7, color="0.4")
+    save(fig, "F9_short", out)
+
+
 # ---------------- scenario thumbnails ----------------
 def scenario_pngs(out: Path, seed: int = 0, step: int = 5):
     from llmdelay.env import make_env
@@ -495,6 +545,10 @@ def main(argv=None):
                 fig_F7(pd.concat([model_t, fast_t], ignore_index=True), main_or_empty, o, col, name="F7")
             else:
                 fig_F7(model_t, main_or_empty, o, col, name="F7")
+        if want("F9"):
+            short_t = pd.read_csv(summ / "short_prompt_table.csv") if (summ / "short_prompt_table.csv").exists() else pd.DataFrame()
+            fast_all = pd.read_csv(summ / "fast_model_table.csv") if (summ / "fast_model_table.csv").exists() else pd.DataFrame()
+            fig_F9(pd.concat([model_t, fast_all], ignore_index=True), short_t, main_or_empty, o, col)
         abl_t = pd.read_csv(summ / "ablation_table.csv") if (summ / "ablation_table.csv").exists() else pd.DataFrame()
         want("F8") and fig_F8(abl_t, main_t, o, col)
 

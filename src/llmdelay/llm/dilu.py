@@ -12,8 +12,8 @@ import threading
 from llmdelay.llm.base import IDLE, Advice
 from llmdelay.llm.client import LLMClient, get_client, load_config
 from llmdelay.llm.describe import DiLuDescriber
-from llmdelay.llm.dilu_prompt import (DRIVING_INTENTION, build_messages, check_message, decision_tail,
-                                      parse_action, parse_check_reply)
+from llmdelay.llm.dilu_prompt import (DRIVING_INTENTION, build_messages, build_messages_short, check_message,
+                                      decision_tail, parse_action, parse_check_reply)
 from llmdelay.llm.memory import DrivingMemory
 
 _memories: dict[int, DrivingMemory] = {}
@@ -38,6 +38,8 @@ class DiLuAdvisor:
         self.few_shot = int(few_shot if few_shot is not None else dcfg.get("few_shot", 3))
         self.intention = intention or dcfg.get("intention", DRIVING_INTENTION)
         self.memory = _memory(self.client)
+        # E4: `prompt: short` in the backend's config asks for the decision only (no chain of thought)
+        self.prompt = self.client.b.get("prompt", "dilu")
 
     def messages(self, env) -> tuple[list[dict], dict]:
         """DiLu's messages for the current scene, plus info (description, memory ids, available actions)."""
@@ -45,8 +47,9 @@ class DiLuAdvisor:
         desc = d.describe()
         avail = d.available_actions_description()
         shots = self.memory.retrieve(desc, self.few_shot) if self.few_shot > 0 else []
-        msgs = build_messages(desc, avail, shots, self.intention)
-        info = {"description": desc, "available": d.available_actions(),
+        build = build_messages_short if self.prompt == "short" else build_messages
+        msgs = build(desc, avail, shots, self.intention)
+        info = {"prompt": self.prompt, "description": desc, "available": d.available_actions(),
                 "memory_ids": [s["id"] for s in shots], "memory_actions": [s["action"] for s in shots]}
         return msgs, info
 

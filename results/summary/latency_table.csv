@@ -8,3 +8,4 @@ qwen35-9b,Qwen3.5-9B,9B dense,BF16,Qwen/Qwen3.5-9B,18.17,21.36,27.53,16,3271,118
 qwen35-4b,Qwen3.5-4B,4B dense,BF16,Qwen/Qwen3.5-4B,4.91,3.23,10.1,16,3271,575,120.2,4.78,5,5,4.04,0.943,0.057,0.0,67018068
 gemma4-e4b,Gemma-4-E4B,4B effective (8B with embeddings),BF16,google/gemma-4-E4B-it,8.74,8.55,11.23,16,3323,901,98.0,9.19,9,10,3.46,1.0,0.0,0.0,67018070
 gpt4o-mini,gpt-4o-mini (API),undisclosed,"API, latency from the Mac",api:gpt4o-mini,6.44,6.35,7.45,16,2931,358,60.0,5.97,7,6,1.31,1.0,0.0,,
+gpt4o-mini-short,gpt-4o-mini (API) (short),undisclosed,"API, latency from the Mac",api:gpt-4o-mini,0.78,0.55,0.81,16,1772,3,3.8,0.78,1,1,20.14,1.0,0.0,,

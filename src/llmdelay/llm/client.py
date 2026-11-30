@@ -131,7 +131,7 @@ class LLMClient:
 
     def params(self, max_tokens: int | None = None) -> dict:
         return {"temperature": float(self.gen.get("temperature", 0)),
-                "max_tokens": int(max_tokens or self.gen.get("max_tokens", 2000))}
+                "max_tokens": int(max_tokens or self.b.get("max_tokens") or self.gen.get("max_tokens", 2000))}
 
     def chat(self, messages: list[dict], max_tokens: int | None = None) -> ChatResult:
         params = self.params(max_tokens)

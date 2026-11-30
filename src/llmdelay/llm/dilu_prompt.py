@@ -118,3 +118,37 @@ def parse_check_reply(text: str | None) -> int | None:
         return a
     digits = re.findall(r"\b([0-4])\b", text or "")
     return int(digits[-1]) if digits else None
+
+
+# ---------------- E4: short-answer variant (not DiLu; 2026-11-30) ----------------
+# Same scene description, memories and action list, but the model is asked for the decision only.
+# Few-shot answers are trimmed to their final `#### n`. Selected per backend with `prompt: short`.
+SHORT_SYSTEM_MESSAGE = textwrap.dedent(f"""\
+        You are a mature driving assistant, who can give accurate and correct advice for human driver in complex urban driving scenarios.
+        You will be given a detailed description of the driving scenario of current frame. You will also be given the available actions you are allowed to take. All of these elements are delimited by {delimiter}.
+
+        Respond with only `{delimiter} <Action_id>`: one int number for your decision, with no reasoning, action name or explanation. For example, if you decide to decelerate, respond `{delimiter} 4`.
+        """)
+
+SHORT_INSTRUCTION = f"Respond with only `{delimiter} <Action_id>` and nothing else."
+
+
+def short_answer(llm_response: str) -> str:
+    """A memory's answer trimmed to its decision line."""
+    a = parse_action(llm_response)
+    return f"{delimiter} {a}" if a is not None else llm_response.strip().splitlines()[-1]
+
+
+def _shorten_question(q: str) -> str:
+    return q.replace("You can stop reasoning once you have a valid action to take.", SHORT_INSTRUCTION)
+
+
+def build_messages_short(scenario_description: str, available_actions: str, fewshots: list[dict],
+                         driving_intensions: str = DRIVING_INTENTION) -> list[dict]:
+    msgs = [{"role": "system", "content": SHORT_SYSTEM_MESSAGE}]
+    for f in fewshots:
+        msgs.append({"role": "user", "content": _shorten_question(f["human_question"])})
+        msgs.append({"role": "assistant", "content": short_answer(f["LLM_response"])})
+    msgs.append({"role": "user", "content": _shorten_question(
+        human_message(scenario_description, available_actions, driving_intensions))})
+    return msgs
