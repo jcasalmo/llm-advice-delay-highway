@@ -1,0 +1,41 @@
+# Filter ablation (plan 05 Phase D item 11): filtered hybrid (DQN base, DiLu, qwen38-27b) on `brake`,
+# k in {2,4,8}, eval seeds 0-29, one block per rule set (presets in configs/filter.yaml).
+# "All rules" (filter: full) is the E1 hybrid_filtered row in grid_main. Rows go to
+# results/raw/grid_ablation/; analyze.py --ablation pairs them with the E1 DQN / unfiltered rows.
+#   sbatch cluster/run_grid.sbatch grid_ablation 0/1 qwen38-27b
+processes: 16
+threads: 8
+trace: true
+
+blocks:
+  - name: abl_scene_ttc        # the key one: content rules only, no age limit
+    methods: [hybrid_filtered]
+    scenarios: [brake]
+    ks: [2, 4, 8]
+    seeds: "0-29"
+    llm: qwen38-27b
+    extra: {base: dqn, advisor: dilu, filter: scene_ttc}
+
+  - name: abl_scene_only
+    methods: [hybrid_filtered]
+    scenarios: [brake]
+    ks: [2, 4, 8]
+    seeds: "0-29"
+    llm: qwen38-27b
+    extra: {base: dqn, advisor: dilu, filter: scene_only}
+
+  - name: abl_ttc_only
+    methods: [hybrid_filtered]
+    scenarios: [brake]
+    ks: [2, 4, 8]
+    seeds: "0-29"
+    llm: qwen38-27b
+    extra: {base: dqn, advisor: dilu, filter: ttc_only}
+
+  - name: abl_age_only
+    methods: [hybrid_filtered]
+    scenarios: [brake]
+    ks: [2, 4, 8]
+    seeds: "0-29"
+    llm: qwen38-27b
+    extra: {base: dqn, advisor: dilu, filter: age_only}

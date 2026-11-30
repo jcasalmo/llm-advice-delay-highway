@@ -5,6 +5,8 @@ files), keeps the last row per cell_key, and writes results/summary/:
   main_table.csv    E1: method x scenario x k (LLM qwen38-27b) + the DQN-only rows
   model_table.csv   E2: model x method x k on brake (k_nat marked), with latency and k_nat
   paired_tests.csv  filtered vs unfiltered (and vs DQN) on the same seeds: McNemar + Wilcoxon
+  fast_model_table.csv  E3 fast models (results/raw/grid_fast) on brake, paired McNemar vs the DQN
+  ablation_table.csv  filter rule sets on brake (results/raw/grid_ablation), paired vs DQN and unfiltered
   cells_run.csv     n per cell (what actually ran)
 Per cell: n, collision rate + Wilson 95% CI, distance / avg speed / steps + bootstrap 95% CI
 (2 000 resamples), LLM calls per episode, parse-fail and check-prompt rates, advice applied,
@@ -140,6 +142,38 @@ def paired_tests(A: pd.DataFrame, B: pd.DataFrame, name_a: str, name_b: str, mat
     return pd.DataFrame(out)
 
 
+ABL_RULES = ["none", "age_only", "scene_only", "ttc_only", "scene_ttc", "full"]
+ABL_LABEL = {"none": "no filter", "age_only": "age only", "scene_only": "scene only", "ttc_only": "TTC only",
+             "scene_ttc": "scene + TTC", "full": "all (age+scene+TTC)"}
+
+
+def ablation_table(df: pd.DataFrame, abl: pd.DataFrame, main_llm: str) -> pd.DataFrame:
+    """Filter ablation (brake, k in the ablation grid): every rule set, plus the E1 unfiltered ("none")
+    and all-rules ("full") hybrids, each paired by seed with the DQN and with the unfiltered hybrid."""
+    ks = sorted(abl["k"].astype(int).unique())
+    E = df[(df.llm == main_llm) & (df.scenario == "brake") & df.k.isin(ks)]
+    unf = E[E.method == "hybrid_unfiltered"].assign(filter="none")
+    full = E[(E.method == "hybrid_filtered") & (E["filter"].fillna("full") == "full")]
+    rows = pd.concat([unf, full, abl.assign(k=abl["k"].astype(int))], ignore_index=True)
+    dqn = df[(df.method == "dqn") & (df.scenario == "brake")]
+    out = []
+    for (rule, k), g in rows.groupby(["filter", "k"]):
+        r = {"rules": rule, "label": ABL_LABEL.get(rule, rule), "k": int(k), **summarize_cell(g)}
+        for name, B, match in (("dqn", dqn, False), ("unf", unf[unf.k == k], True)):
+            if rule == "none" and name == "unf":
+                continue
+            t = paired_tests(g, B, rule, name, match_k=match)
+            if len(t):
+                t = t.iloc[0]
+                r.update({f"vs_{name}_coll": t["coll_b"], f"vs_{name}_only_a_crash": t["a_only_crash"],
+                          f"vs_{name}_only_b_crash": t["b_only_crash"], f"vs_{name}_mcnemar_p": t["mcnemar_p"],
+                          f"vs_{name}_dist_diff": t["dist_diff_mean"], f"vs_{name}_wilcoxon_p": t["wilcoxon_p"]})
+        out.append(r)
+    t = pd.DataFrame(out)
+    t["_r"] = t["rules"].map({x: i for i, x in enumerate(ABL_RULES)}).fillna(9)
+    return t.sort_values(["k", "_r"]).drop(columns="_r").reset_index(drop=True)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--extra", nargs="*", default=[])
@@ -179,6 +213,33 @@ def main(argv=None):
         mt = mt.rename(columns={"llm": "model"})
     mt.to_csv(out / "model_table.csv", index=False)
 
+    # E3: fast models (results/raw/grid_fast), brake, k in {0,1,2,k_nat}; paired with the DQN on seeds
+    fast = load_rows(sorted((ROOT / "results" / "raw").glob("grid_fast/*.jsonl")))
+    if len(fast):
+        fast["k"] = fast["k"].astype(int)
+        ft = table(fast, ["llm", "method", "k"])
+        ft["is_k_nat"] = ft.apply(lambda r: r["k"] == knat.get(r["llm"]), axis=1)
+        for c in ("label", "params", "quant", "latency_mean_s", "latency_p90_s", "tokens_out_mean_all", "decode_tok_s",
+                  "k_nat", "calls_per_s_at_96", "parse_ok_rate"):
+            ft[c] = ft["llm"].map(lat[c]) if c in lat else np.nan
+        dqn_b = df[(df.method == "dqn") & (df.scenario == "brake")]
+        pt3 = []
+        for (llm, m), g in fast.groupby(["llm", "method"]):
+            t = paired_tests(g, dqn_b, m, "dqn", match_k=False)
+            if len(t):
+                pt3.append(t.assign(llm=llm, method=m)[["llm", "method", "k", "coll_b", "a_only_crash", "b_only_crash",
+                                                        "mcnemar_p", "dist_diff_mean", "wilcoxon_p"]])
+        if pt3:
+            pt3 = pd.concat(pt3).rename(columns={"coll_b": "dqn_collision", "a_only_crash": "only_model_crash",
+                                                 "b_only_crash": "only_dqn_crash", "mcnemar_p": "vs_dqn_mcnemar_p",
+                                                 "dist_diff_mean": "vs_dqn_dist_diff", "wilcoxon_p": "vs_dqn_wilcoxon_p"})
+            ft = ft.merge(pt3, on=["llm", "method", "k"], how="left")
+        ft = ft.rename(columns={"llm": "model"})
+        ft.to_csv(out / "fast_model_table.csv", index=False)
+        with pd.option_context("display.width", 220, "display.max_rows", 60):
+            print(ft[["model", "method", "k", "is_k_nat", "n", "collision_rate", "collision_lo", "collision_hi",
+                      "distance_mean", "latency_mean_s", "vs_dqn_mcnemar_p"]].round(3).to_string(index=False))
+
     E = df[df.llm == a.main_llm]
     sub = lambda m: E[E.method == m]
     tests = [paired_tests(sub("hybrid_filtered"), sub("hybrid_unfiltered"), "hybrid_filtered", "hybrid_unfiltered"),
@@ -189,6 +250,16 @@ def main(argv=None):
             tests.append(paired_tests(sub(m), dqn_rows, m, "dqn", match_k=False))
     pt = pd.concat([t for t in tests if len(t)], ignore_index=True) if any(len(t) for t in tests) else pd.DataFrame()
     pt.to_csv(out / "paired_tests.csv", index=False)
+
+    abl = load_rows(sorted((ROOT / "results" / "raw").glob("grid_ablation/*.jsonl")))
+    if len(abl):
+        abl["k"] = abl["k"].astype(int)
+        at = ablation_table(df, abl, a.main_llm)
+        at.to_csv(out / "ablation_table.csv", index=False)
+        with pd.option_context("display.width", 220, "display.max_rows", 50):
+            print(at[["k", "label", "n", "collision_rate", "collision_lo", "collision_hi", "distance_mean",
+                      "applied_share", "vs_dqn_mcnemar_p", "vs_dqn_wilcoxon_p", "vs_unf_mcnemar_p",
+                      "vs_unf_wilcoxon_p"]].round(3).to_string(index=False))
 
     print(f"analyze: {len(df)} rows -> {out}/main_table.csv ({len(main)} cells), model_table.csv ({len(mt)}), "
           f"paired_tests.csv ({len(pt)}), cells_run.csv")

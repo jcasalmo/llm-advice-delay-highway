@@ -42,7 +42,14 @@ MODEL = {  # label, colour
     "qwen36-35b-a3b": ("Qwen3.6-35B-A3B", "#CC79A7"),
     "gemma4-31b": ("Gemma-4-31B", "#56B4E9"),
     "gptoss-120b": ("gpt-oss-120b", "#E69F00"),
+    # E3 fast models (square markers)
+    "gptoss-20b": ("gpt-oss-20b", "#8C510A"),
+    "qwen35-9b": ("Qwen3.5-9B", "#009E73"),
+    "qwen35-4b": ("Qwen3.5-4B", "#88CCAA"),
+    "gemma4-e4b": ("Gemma-4-E4B", "#332288"),
+    "gpt4o-mini": ("gpt-4o-mini (API)", "#777777"),
 }
+E3_MODELS = ("gptoss-20b", "qwen35-9b", "qwen35-4b", "gemma4-e4b", "gpt4o-mini")
 REJECT = {"age": ("Too old (age)", "#CC79A7"), "scene": ("Scene changed", "#56B4E9"), "ttc": ("Unsafe (TTC/gap)", "#D55E00")}
 POSTER = {"F1": (10, 7), "F2": (5, 3.6), "F3": (5, 3.6), "F4": (5, 4.4), "F5": (5, 4.4), "F6": (8, 3.8), "F7": (8, 4.6)}
 COL_W = 3.5
@@ -302,7 +309,7 @@ def fig_F6(paths, out, col=False, case=None):
 
 
 # ---------------- F7: model comparison ----------------
-def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False):
+def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False, name="F7"):
     if model_table.empty:
         print("  F7: no E2 rows yet, skipped")
         return
@@ -314,17 +321,18 @@ def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False):
         t = model_table[model_table.method == m]
         for model, g in t.groupby("model"):
             lab, colr = MODEL.get(model, (model, "0.3"))
+            mk = "s" if model in E3_MODELS else "o"
             lat = float(g["latency_mean_s"].iloc[0])
             k0 = g[g.k == 0]
             kn = g[g.is_k_nat.astype(bool)]
             if len(k0):
                 y0 = float(k0["collision_rate"].iloc[0])
                 ax.errorbar(lat, y0, yerr=[[y0 - k0["collision_lo"].iloc[0]], [k0["collision_hi"].iloc[0] - y0]],
-                            fmt="o", mfc="white", mec=colr, ecolor=colr, ms=9, mew=2, capsize=2, zorder=3)
+                            fmt=mk, mfc="white", mec=colr, ecolor=colr, ms=9, mew=2, capsize=2, zorder=3)
             if len(kn):
                 y1 = float(kn["collision_rate"].iloc[0])
                 ax.errorbar(lat, y1, yerr=[[y1 - kn["collision_lo"].iloc[0]], [kn["collision_hi"].iloc[0] - y1]],
-                            fmt="o", color=colr, ms=9, capsize=2, zorder=4, label=f"{lab} (k_nat = {int(kn.k.iloc[0])})")
+                            fmt=mk, color=colr, ms=9, capsize=2, zorder=4, label=f"{lab} (k_nat = {int(kn.k.iloc[0])})")
                 if len(k0):
                     ax.annotate("", xy=(lat, y1), xytext=(lat, y0),
                                 arrowprops=dict(arrowstyle="->", color=colr, lw=1.6, shrinkA=6, shrinkB=6))
@@ -333,9 +341,16 @@ def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False):
         if len(dqn):
             ax.axhline(float(dqn["collision_rate"].iloc[0]), color=METHOD["dqn"][1], ls="--", label="DQN only")
         ax.set_xscale("log")
-        ax.set_xlim(1.2, 35)
-        ax.set_xticks([1.5, 2, 5, 10, 20, 30])
-        ax.set_xticklabels(["", "2", "5", "10", "20", ""])
+        lo = float(model_table["latency_mean_s"].min())
+        if lo >= 1.2:  # E2 only: the original axis
+            ax.set_xlim(1.2, 35)
+            ax.set_xticks([1.5, 2, 5, 10, 20, 30])
+            ax.set_xticklabels(["", "2", "5", "10", "20", ""])
+        else:
+            ax.set_xlim(lo / 1.4, 35)
+            ticks = [t for t in (0.5, 1, 2, 5, 10, 20) if t > lo / 1.4]
+            ax.set_xticks(ticks)
+            ax.set_xticklabels([f"{t:g}" for t in ticks])
         ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         ax.set_xlabel("LLM latency (s)" if col else "Measured LLM latency (s, log)")
         ax.set_title(METHOD[m][0])
@@ -347,7 +362,54 @@ def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False):
     fig.tight_layout(rect=(0, 0.03, 1, 0.93 if not col else 0.82))
     fig.text(0.995, 0.005, "hollow = instant (k = 0), filled = at its real speed (k = k_nat)",
              ha="right", va="bottom", fontsize=plt.rcParams["font.size"] * 0.75, color="0.4")
-    save(fig, "F7", out)
+    save(fig, name, out)
+
+
+# ---------------- F8: filter ablation (brake) ----------------
+ABL = {  # rules -> label, colour, marker
+    "none": ("No filter", METHOD["hybrid_unfiltered"][1], "s"),
+    "age_only": ("Age only", "#CC79A7", "v"),
+    "scene_only": ("Scene only", "#56B4E9", "D"),
+    "ttc_only": ("TTC only", "#D55E00", "^"),
+    "scene_ttc": ("Scene + TTC (no age)", "#000000", "P"),
+    "full": ("All rules", METHOD["hybrid_filtered"][1], "o"),
+}
+
+
+def fig_F8(abl: pd.DataFrame, main: pd.DataFrame, out, col=False):
+    if abl.empty:
+        print("  F8: no ablation_table.csv, skipped")
+        return
+    ks = sorted(abl.k.unique())
+    dqn = main[(main.method == "dqn") & (main.scenario == "brake")]
+    fig, axes = plt.subplots(2 if col else 1, 1 if col else 2, figsize=(COL_W, 4.4) if col else (8, 3.6))
+    axes = np.atleast_1d(axes).ravel()
+    rules = [r for r in ABL if r in set(abl.rules)]
+    w = 0.8 / len(rules)
+    panels = (("collision_rate", "collision_lo", "collision_hi", "Collision rate"),
+              ("distance_mean", "distance_lo", "distance_hi", "Distance (m)"))
+    for ax, (m, lo, hi, ylab) in zip(axes, panels):
+        for i, r in enumerate(rules):
+            t = abl[abl.rules == r].set_index("k").reindex(ks)
+            x = np.arange(len(ks)) + (i - (len(rules) - 1) / 2) * w
+            lab, c, mk = ABL[r]
+            ax.errorbar(x, t[m], yerr=[t[m] - t[lo], t[hi] - t[m]], fmt=mk, color=c, label=lab,
+                        ms=plt.rcParams["lines.markersize"] * (1.1 if r == "scene_ttc" else 0.9),
+                        elinewidth=1, capsize=0, lw=0)
+        if len(dqn):
+            ax.axhline(float(dqn[m].iloc[0]), color=METHOD["dqn"][1], ls="--", lw=1.2, label="DQN only")
+        ax.set_ylabel(ylab)
+        ax.set_xticks(range(len(ks)))
+        ax.set_xticklabels([str(k) for k in ks])
+        ax.grid(axis="x", visible=False)
+        if not col or ax is axes[-1]:
+            ax.set_xlabel("Advice delay k (steps = s)")
+    axes[0].set_ylim(0, 1)
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="upper center", ncol=4 if not col else 2, frameon=False, bbox_to_anchor=(0.5, 1.0),
+               fontsize=plt.rcParams["legend.fontsize"] * (0.85 if col else 0.95))
+    fig.tight_layout(rect=(0, 0, 1, 0.87 if not col else 0.89))
+    save(fig, "F8_ablation", out)
 
 
 # ---------------- scenario thumbnails ----------------
@@ -407,7 +469,18 @@ def main(argv=None):
             case = fig_F6(raw, o, col)
             if case and not col:
                 (summ / "f6_case.json").write_text(json.dumps(case))
-        want("F7") and fig_F7(model_t, main_t if not main_t.empty else pd.DataFrame(columns=["method", "scenario"]), o, col)
+        main_or_empty = main_t if not main_t.empty else pd.DataFrame(columns=["method", "scenario"])
+        if want("F7"):
+            # F7_e2 = the four E2 models (as on the poster); F7 = E2 + E3 fast models when E3 rows exist
+            fig_F7(model_t, main_or_empty, o, col, name="F7_e2")
+            fast_t = pd.read_csv(summ / "fast_model_table.csv") if (summ / "fast_model_table.csv").exists() else pd.DataFrame()
+            if len(fast_t):
+                fast_t = fast_t[(fast_t.k == 0) | fast_t.is_k_nat.astype(bool)]
+                fig_F7(pd.concat([model_t, fast_t], ignore_index=True), main_or_empty, o, col, name="F7")
+            else:
+                fig_F7(model_t, main_or_empty, o, col, name="F7")
+        abl_t = pd.read_csv(summ / "ablation_table.csv") if (summ / "ablation_table.csv").exists() else pd.DataFrame()
+        want("F8") and fig_F8(abl_t, main_t, o, col)
 
 
 if __name__ == "__main__":

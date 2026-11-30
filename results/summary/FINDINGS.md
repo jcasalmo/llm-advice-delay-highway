@@ -102,7 +102,53 @@ these. It is an example, not a typical episode: on brake k = 4, the filter saves
   first answer arrives. The qwen38 k = 22 E2 cell is the same episodes as k = 16.
 - Hypotheses: H1 supported. H2 not supported. The filter is a safety floor, not a booster.
 
+## Filter ablation (2026-11-30): can a content-based filter rescue stale advice?
+
+With A_max = 2 the age rule rejects everything at k ≥ 4, so the main grid cannot say whether *checking
+the content* of stale advice helps. The ablation reruns the filtered hybrid (Qwen3.8-27B, brake, seeds
+0–29) with each rule set: age only, scene only, TTC only, and scene + TTC (no age limit). "No filter"
+and "all rules" are the E1 rows. Table: `results/summary/ablation_table.csv`; figure:
+`figures/F8_ablation.pdf` (+ `figures/col/`). Paired tests are on the same seeds. The DQN alone is .63
+(609 m).
+
+| rule set | k=2 | k=4 | k=8 | advice applied (k=2 / 4 / 8) |
+|---|---|---|---|---|
+| no filter | .47 (474 m) | .73 (429 m) | .70 (481 m) | 100 / 100 / 100% |
+| age only | .47 (473 m) | .63 (609 m) | .63 (609 m) | 100 / 0 / 0% |
+| scene only | .63 (423 m) | .70 (516 m) | .67 (557 m) | 81 / 45 / 14% |
+| TTC only | **.40** (508 m) | .73 (450 m) | .63 (543 m) | 96 / 88 / 80% |
+| **scene + TTC** | .60 (449 m) | .70 (515 m) | .63 (608 m) | 76 / 37 / 8% |
+| all rules | .60 (447 m) | .63 (609 m) | .63 (609 m) | 75 / 0 / 0% |
+
+Collision rate (mean distance). With n = 30 each rate has a 95% CI about ±.17 wide.
+
+8. **No: a content filter cannot rescue stale advice, it only throws it away.** Without the age
+   rule, scene + TTC still applies 37% of the advice at k = 4. It lands between the unfiltered hybrid
+   and the DQN: .70 vs .73 and .63, with a distance of 515 m vs 429 and 609 m (Wilcoxon p = 0.053 vs
+   unfiltered, 0.064 vs DQN). At k = 8 the scene rule rejects 87% of arrivals by itself, and scene + TTC
+   is the DQN in practice (.63, 608 m). No rule set beats the DQN at any k ≥ 2 (McNemar p ≥ 0.14).
+   The best single point is **TTC only at k = 2: .40 vs the DQN's .63** (5 vs 12 seed-level
+   crashes, p = 0.14) and vs unfiltered .47 (p = 0.50). Neither difference is significant.
+9. **The scene rule is what makes the full filter worse at k = 2.** At k = 2 the age rule passes
+   everything (age 2 is not > A_max = 2), so "all rules" = scene + TTC there. The scene rule rejects
+   ~20% of arrivals, and that alone raises collisions from .47 to .63 (scene only). The rejected
+   advice was conservative: 35 of the 55 rejected answers were SLOWER and 13 were IDLE. The DQN replaced
+   them with FASTER 22 times. In 6 of the 8 seeds where scene-only crashed and the unfiltered hybrid
+   did not, a SLOWER had been rejected in favour of a DQN FASTER, RIGHT or IDLE. A "the scene changed"
+   rule assumes that stale advice is risky, but stale *caution* is still caution. The TTC rule rejects only 4% at k = 2 and
+   never hurts (0 crashes it caused vs 2 it prevented, vs unfiltered). In hindsight a TTC-only
+   filter tuned on k = 2 would have been the better design. We did not tune it (thresholds were frozen
+   on tuning seeds before this ablation), so this is a lead for future work, not a result.
+10. **Age is the rule that makes the filter safe.** At k ≥ 4 only the rule sets with the age rule
+    reliably fall back to the DQN. Content checks alone let enough stale advice through to cost
+    distance (scene only, TTC only) without a clear safety gain.
+
+Replay check: at k = 2, "age only" must reproduce "no filter" and "scene + TTC" must reproduce "all
+rules". 28 of 30 seeds match exactly in each pair, with identical collisions in all 60. The other 2+2
+diverged after an LLM cache miss: vLLM is not bit-deterministic under batching. Job 67017862: 360
+episodes in 10 min (0.17 GPU-h, ≈ $0.04), with most calls served from the E1 cache.
+
 ## Not done (Phase D, optional)
 
-Filter ablation (age/scene/ttc only) at k ∈ {2,4,8}, thinking on vs off for qwen38, a failure
-taxonomy of 20 unfiltered crashes. All of them can replay most LLM calls from `llm_cache/cache.sqlite`.
+Thinking on vs off for qwen38, a failure taxonomy of 20 unfiltered crashes. Both can replay most LLM
+calls from `llm_cache/cache.sqlite`.
