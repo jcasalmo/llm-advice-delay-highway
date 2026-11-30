@@ -106,7 +106,7 @@ def metric_vs_k(main: pd.DataFrame, metric: str, ylabel: str, size, prop: bool, 
                 (d[f"{metric}_mean"], d[f"{metric}_lo"], d[f"{metric}_hi"])
             ax.axhline(float(y.iloc[0]), color=col, ls="--", label=lab)
             ax.axhspan(float(lo.iloc[0]), float(hi.iloc[0]), color=col, alpha=0.08, lw=0)
-        k_axis(ax)
+        k_axis(ax, label=ax is axes[1])  # one shared x label (three overlap at small widths)
         if title:
             ax.set_title(SCEN_LABEL[scen])
         if prop:
@@ -238,11 +238,16 @@ def pick_failure_case(traces, prefer_k=(4, 2, 8, 1, 16)):
         f = traces.get(("hybrid_filtered", s, k, seed, llm))
         if f is None or f["collision"]:
             continue
-        # the crash should follow applied LLM advice within 3 steps
+        # best: the crash step itself applied stale LLM advice that overrode the DQN (and wasn't a
+        # SLOWER, which reads as caution); then an override one step before; then any recent advice
         tr = r["trace"]
         crash_t = tr[-1]["t"]
+        over = lambda st: st.get("source") == "llm" and st.get("advice") != st.get("base_action")
+        direct = over(tr[-1])
+        near = any(over(st) for st in tr[-2:])
         recent_llm = any(st.get("source") == "llm" and crash_t - st["t"] <= 3 for st in tr)
-        score = (recent_llm, s == "brake", -prefer_k.index(k) if k in prefer_k else -9, -seed)
+        score = (direct, near, recent_llm, s == "brake", direct and tr[-1].get("advice") != 4,
+                 -prefer_k.index(k) if k in prefer_k else -9, -seed)
         if best is None or score > best[0]:
             best = (score, r, f)
     return None if best is None else (best[1], best[2])
@@ -273,22 +278,25 @@ def fig_F6(paths, out, col=False, case=None):
             src, rej = s.get("source"), s.get("reject")
             if src == "llm":
                 axes[1].scatter(s["t"], y, marker="o", color=METHOD["llm_only"][1], s=40, zorder=3)
-                axes[1].annotate(ACT.get(s["action"], ""), (s["t"], y), xytext=(0, 7), textcoords="offset points",
-                                 ha="center", fontsize=plt.rcParams["font.size"] * 0.6)
+                a = ACT.get(s["action"], "")
+                axes[1].annotate(a[:4] if col else a, (s["t"], y), xytext=(0, 7), textcoords="offset points",
+                                 ha="center", fontsize=plt.rcParams["font.size"] * (0.5 if col else 0.6))
             elif rej:
                 axes[1].scatter(s["t"], y, marker="x", color=REJECT.get(rej, ("", "k"))[1], s=45, zorder=3)
     axes[0].set_ylabel("Ego speed (m/s)")
-    axes[0].legend(frameon=False, loc="lower left")
+    axes[0].legend(frameon=False, loc="center right" if col else "lower left")
     axes[1].set_yticks([0, 1])
     axes[1].set_yticklabels(["Filtered", "Unfiltered"])
-    axes[1].set_ylim(-0.6, 1.8)
+    axes[1].set_ylim(-0.6, 2.1)
     axes[1].set_xlabel("Decision step t (s)")
     axes[1].scatter([], [], marker="o", color=METHOD["llm_only"][1], label="LLM advice applied")
     axes[1].scatter([], [], marker="x", color="0.3", label="advice rejected")
-    axes[1].legend(frameon=False, loc="upper left", ncol=2, fontsize=plt.rcParams["legend.fontsize"] * 0.8)
+    axes[1].legend(frameon=False, loc="upper right", ncol=2, fontsize=plt.rcParams["legend.fontsize"] * 0.8)
     axes[1].grid(False)
-    axes[0].set_title(f"{SCEN_LABEL[u['scenario']]}, k = {u['k']}, seed {u['seed']}: stale advice crashes "
-                      f"the unfiltered hybrid")
+    last = u["trace"][-1]
+    direct = last.get("source") == "llm" and last.get("advice") != last.get("base_action")
+    what = "stale LLM advice overrides the DQN and crashes" if direct else "stale advice, then a crash"
+    axes[0].set_title(f"{SCEN_LABEL[u['scenario']]}, k = {u['k']}, seed {u['seed']}" + ("" if col else f": {what}"))
     save(fig, "F6", out)
     return {"scenario": u["scenario"], "k": u["k"], "seed": u["seed"], "llm": u.get("llm")}
 
@@ -329,14 +337,14 @@ def fig_F7(model_table: pd.DataFrame, main: pd.DataFrame, out, col=False):
         ax.set_xticks([1.5, 2, 5, 10, 20, 30])
         ax.set_xticklabels(["", "2", "5", "10", "20", ""])
         ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
-        ax.set_xlabel("Measured LLM latency (s, log)")
+        ax.set_xlabel("LLM latency (s)" if col else "Measured LLM latency (s, log)")
         ax.set_title(METHOD[m][0])
         ax.set_ylim(-0.02, 1.02)
     axes[0][0].set_ylabel("Collision rate (sudden braking)")
     h, l = axes[0][0].get_legend_handles_labels()
     fig.legend(h, l, loc="upper center", ncol=3 if not col else 2, frameon=False, bbox_to_anchor=(0.5, 1.0),
                fontsize=plt.rcParams["legend.fontsize"] * (0.75 if col else 0.9))
-    fig.tight_layout(rect=(0, 0, 1, 0.85))
+    fig.tight_layout(rect=(0, 0.03, 1, 0.93 if not col else 0.82))
     fig.text(0.995, 0.005, "hollow = instant (k = 0), filled = at its real speed (k = k_nat)",
              ha="right", va="bottom", fontsize=plt.rcParams["font.size"] * 0.75, color="0.4")
     save(fig, "F7", out)
