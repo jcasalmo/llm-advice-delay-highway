@@ -2,14 +2,16 @@
 
 ROB 535 / NAVARCH 565 (University of Michigan, Fall 2026) final project, Team 4: Julio Casal, Vijay Ravi, Hansheng Liu.
 
-LLM drivers can reason about traffic in words, but they are slow. We study what happens when a large language model's driving advice arrives late. In [highway-env](https://github.com/Farama-Foundation/HighwayEnv), a CNN-DQN drives at every step (1 Hz), and a [DiLu](https://github.com/PJLab-ADG/DiLu)-style LLM driver gives advice that arrives *k* decision steps after the scene it was computed from. We compare four drivers (DQN only, unfiltered hybrid, filtered hybrid, LLM only) over k ∈ {0, 1, 2, 4, 8, 16}, in three traffic scenarios with 30 paired seeds. The filter rejects advice that is too old, was made for a scene that has changed, or fails a time-to-collision check. A second experiment runs four open LLMs, served with vLLM on one RTX Pro 6000, at their measured latency.
+LLM drivers can reason about traffic in words, but they are slow. We study what happens when a large language model's driving advice arrives late. In [highway-env](https://github.com/Farama-Foundation/HighwayEnv), a CNN-DQN drives at every step (1 Hz), and a [DiLu](https://github.com/PJLab-ADG/DiLu)-style LLM driver gives advice that arrives *k* decision steps after the scene it was computed from. We compare four drivers (DQN only, unfiltered hybrid, filtered hybrid, LLM only) over k ∈ {0, 1, 2, 4, 8, 16}, in three traffic scenarios with 30 paired seeds. The filter rejects advice that is too old, was made for a scene that has changed, or fails a time-to-collision check, and an ablation tests its rules one at a time. Two more experiments run eight LLMs at their measured latency: four open models in E2 and four faster ones in E3 (gpt-oss-20b, Qwen3.5-4B, Gemma-4-E4B, and gpt-4o-mini through the API). The open models were served with vLLM on one RTX Pro 6000.
 
-**Results** (2 430 episodes, `results/summary/FINDINGS.md`):
+**Results** (3 570 episodes; findings 1–14 in `results/summary/FINDINGS.md`):
 
 - Fresh advice cuts collisions sharply: dense traffic goes from .83 to .10 (p < 0.001).
 - The benefit is gone by a delay of about 2 s.
-- The filter keeps the hybrid from ever being worse than the DQN alone, but it cannot rescue stale advice.
-- The open models answer in 2–22 s, and at their real speed none helps significantly. The fastest, gpt-oss-120b (1.9 s), comes closest.
+- The filter keeps the hybrid from ever being worse than the DQN alone, but it cannot rescue stale advice (H2 is not supported).
+- The ablation shows the age rule is what makes the filter safe. Without it, the scene and TTC checks still pass 37% of stale advice at k = 4 (.70 collisions vs the DQN's .63). The scene rule discards stale but cautious advice, which is why the full filter collides more often than no filter at k = 2 (.60 vs .47, n.s.).
+- No model beats the DQN at its own speed. The open models answer in 1.6–21.9 s. The closest is gpt-oss-120b (1.9 s): .50 vs .63, p = 0.34.
+- Smaller is not faster. The 4B dense models take 5–9 s, because they write 575–901 tokens at only 98–120 tokens/s. Only the sparse gpt-oss models get near 2 s.
 - Takeaway: ask the LLM only if it can answer within about a second.
 
 | | |
@@ -25,9 +27,9 @@ LLM drivers can reason about traffic in words, but they are slow. We study what 
 - `configs/`: scenarios, LLM backends, filter thresholds (frozen: A_max 2, TTC_min 3 s) and the experiment grids.
 - `cluster/`: vLLM serving and Slurm jobs for U-M Great Lakes.
 - `models/dqn_final.zip`: the trained CNN-DQN (180 k steps, sha256 `8d22d0f8…`).
-- `results/summary/`: every table, built from the raw episode rows in `results/raw/grid_{main,models}/`.
-- `data/llm_cache.sqlite.xz`: every LLM reply and retrieval embedding of the experiments (44 MB compressed, 140 MB unpacked).
-- `figures/`: F1–F7 (poster size), `figures/col/` (report column width), scenario thumbnails, the failure-case videos.
+- `results/summary/`: every table, built from the raw episode rows in `results/raw/grid_{main,models,fast,ablation}/`. Latency benchmarks are in `results/bench/`.
+- `data/llm_cache.sqlite.xz`: every LLM reply and retrieval embedding of the experiments (E1–E3, ablation, filter tuning; 38 696 calls; 62 MB compressed, 200 MB unpacked).
+- `figures/`: F1–F8 (poster size; F7 is all models, `F7_e2` the first four, F8 the ablation), `figures/col/` (report column width), scenario thumbnails, the failure-case videos.
 - `poster/`, `report/`: LaTeX sources, with numbers generated from the CSVs by `scripts/table_to_tex.py`.
 - `third_party/dilu/`: DiLu's 20 released driving memories.
 
@@ -55,9 +57,9 @@ On Great Lakes, `cluster/run_grid.sbatch` starts the server and the grid in one 
 Everything below runs from the committed results in a few minutes on a laptop:
 
 ```bash
-python scripts/analyze.py          # results/raw/grid_{main,models}/*.jsonl -> results/summary/{main_table,model_table,paired_tests,cells_run}.csv
+python scripts/analyze.py          # results/raw/grid_*/*.jsonl -> results/summary/{main_table,model_table,fast_model_table,ablation_table,paired_tests,cells_run}.csv
 python scripts/natural_k.py        # results/bench/*.json -> results/summary/latency_table.csv (k_nat per model)
-python scripts/make_figures.py     # -> figures/F1-F7.{pdf,png} and figures/col/F*.pdf
+python scripts/make_figures.py     # -> figures/F1-F8.{pdf,png} and figures/col/F*.pdf
 python scripts/make_figures.py --scenarios   # scenario thumbnails
 python scripts/table_to_tex.py     # -> report/tables/{numbers,main,models}.tex (every number in the poster and report)
 make -C poster                     # -> poster/poster.pdf + poster_final.pdf
@@ -88,9 +90,11 @@ python scripts/tune_filter.py --base dqn --advisor dilu --set llm=qwen38-27b --k
 python scripts/run_grid.py --config configs/grid_main.yaml   --llm qwen38-27b --out results/raw/grid_main/qwen38-27b_0of1.jsonl
 python scripts/run_grid.py --config configs/grid_main.yaml   --llm none       --out results/raw/grid_main/dqn_mac.jsonl
 python scripts/run_grid.py --config configs/grid_models.yaml --llm <model>    --out results/raw/grid_models/<model>_0of1.jsonl
+python scripts/run_grid.py --config configs/grid_ablation.yaml --llm qwen38-27b --out results/raw/grid_ablation/qwen38-27b_0of1.jsonl
+bash cluster/fast_job.sh <model>   # E3: benchmark, drop if < 80% parse, then configs/grid_fast.yaml
 ```
 
-Seeds: evaluation 0–29, filter tuning 100–104, DQN training ≥ 10 000. The full grid took about 8.5 GPU-hours on one RTX Pro 6000, with about 128 episodes in flight to use vLLM's batching. The runs are resumable and sliceable (`--slice i/N`), and `cluster/` has the Slurm scripts.
+Seeds: evaluation 0–29, filter tuning 100–104, DQN training ≥ 10 000. All runs together took about 9.6 GPU-hours on one RTX Pro 6000, plus $1.2 of API calls, with about 128 episodes in flight to use vLLM's batching. The runs are resumable and sliceable (`--slice i/N`), and `cluster/` has the Slurm scripts.
 
 ## Licenses
 
@@ -101,7 +105,8 @@ Seeds: evaluation 0–29, filter tuning 100–104, DQN training ≥ 10 000. The 
 - **Models:** they are not redistributed here. The cache holds their outputs only. Their licenses:
   - [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B-FP8) and [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B-FP8): Apache-2.0.
   - [Gemma 4 31B](https://huggingface.co/RedHatAI/gemma-4-31B-it-FP8-block): Apache-2.0, per its model card.
-  - [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b): Apache-2.0, plus OpenAI's usage policy.
-- **Early checks:** a few gpt-4.1-mini calls were used for checks and are cached too. They fall under OpenAI's terms.
+  - [gpt-oss-120b](https://huggingface.co/openai/gpt-oss-120b) and [gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b): Apache-2.0, plus OpenAI's usage policy.
+  - [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) and [Gemma-4-E4B](https://huggingface.co/google/gemma-4-E4B-it): see their model cards.
+- **API models:** gpt-4o-mini (E3), and a few gpt-4.1-mini calls used for early checks, are cached too. They fall under OpenAI's terms.
 
 If you use this, please cite DiLu (Wen et al., ICLR 2024) and highway-env (Leurent, 2018); the full references are in `report/refs.bib`.

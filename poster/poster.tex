@@ -118,7 +118,7 @@
     \item LLM drivers such as DiLu~[1] reason about traffic in words and can explain each
           choice, something an RL controller cannot do.
     \item But they are \textbf{slow}: one DiLu-style answer took
-          \textbf{\nm{lat:min}--\nm{lat:max}\,s} with four open models on one GPU.
+          \textbf{\nm{lat:min}--\nm{lat:max}\,s} with open models on one GPU.
     \item At one decision per second the advice lands \textbf{$k$ steps late}, written for a
           scene that has already changed.
   \end{itemize}
@@ -150,7 +150,7 @@
 % ---------------- column B: method ----------------
 \column{0.28}
 \block{Method: fast driver, slow advisor}{
-  \includegraphics[width=\linewidth]{fig_system.pdf}\par\vspace{10mm}
+  \includegraphics[width=\linewidth]{fig_system.pdf}\par\vspace{5mm}
   \small
   \begin{tabularx}{\linewidth}{@{}>{\bfseries}l >{\raggedright\arraybackslash}X@{}}
     \toprule
@@ -183,8 +183,9 @@
   \begin{itemize}
     \item \textbf{E1:} 4 drivers $\times$ $k\in\{0,1,2,4,8,16\}$ $\times$ 3 scenarios
           $\times$ \nm{n} seeds; LLM = Qwen3.8-27B.
-    \item \textbf{E2:} 4 open LLMs, sudden braking, $k\in\{0,2,8,k_{\mathrm{nat}}\}$.
-    \item \nm{episodes} episodes, same traffic per seed for every driver. Collision rate
+    \item \textbf{E2 + E3:} \nm{nmodels:run} LLMs, 4B to 120B; braking; $k=0$ and own delay $k_{\mathrm{nat}}$.
+    \item \textbf{Ablation:} subsets of the filter's rules, braking.
+    \item \nm{episodes:all} episodes, same traffic per seed for every driver. Collision rate
           with Wilson 95\% CI; paired McNemar / Wilcoxon tests.
   \end{itemize}
   \vspace{3mm}{\color{umblue}\rule{\linewidth}{2pt}}\par\vspace{1mm}
@@ -203,7 +204,7 @@
 \column{0.45}
 \block{Result: fresh advice helps, stale advice doesn't (E1)}{
   \begin{minipage}[t]{0.60\linewidth}\vspace{0pt}
-    \fig{F1.pdf}{6.3in}
+    \fig{F1.pdf}{5.9in}
   \end{minipage}\hfill
   \begin{minipage}[t]{0.38\linewidth}\vspace{0pt}\small
     \begin{itemize}[itemsep=8pt]
@@ -222,7 +223,7 @@
   \end{minipage}
 }
 \begin{subcolumns}
-\subcolumn{0.5}
+\subcolumn{0.42}
 \block{What the filter does}{
   {\centering\fig{F4.pdf}{4.1in}\par}\vspace{3mm}\small
   \begin{itemize}
@@ -234,42 +235,48 @@
           (\nm{cr:hf:dense:2}/\nm{cr:hf:brake:2}/\nm{cr:hf:aggressive:2} vs
           \nm{cr:hu:dense:2}/\nm{cr:hu:brake:2}/\nm{cr:hu:aggressive:2}, n.s.):
           the DQN action it falls back to is no safer. \textbf{H2 not supported.}
+    \item \textbf{Ablation: age is what makes it safe.} Without the age rule, scene + TTC
+          still pass \nm{abapp:scttc:4}\% of stale advice ($k=4$: \nm{abcr:scttc:4} vs DQN
+          \nm{cr:dqn:brake:x}). Content checks can't rescue stale advice, and the scene rule
+          throws away stale-but-cautious ``slower'' advice ($k=2$: \nm{abcr:none:2}\,$\to$\,\nm{abcr:scene:2}).
   \end{itemize}
 }
-\subcolumn{0.5}
-\block{Which LLM? (E2)}{
-  \fig{F7.pdf}{4.1in}\par\vspace{5mm}
-  \footnotesize Sudden braking, $n=\nm{n}$. Latency, one request at a time on the RTX Pro 6000:
-  gpt-oss-120b \nm{lat:gptoss}\,s, Qwen3.6-35B-A3B \nm{lat:qwen36}\,s, Gemma-4-31B
-  \nm{lat:gemma4}\,s, Qwen3.8-27B \nm{lat:qwen38}\,s;
-  $k_{\mathrm{nat}} = \lceil \text{latency}\times1\,\text{Hz}\rceil$.\par
+\subcolumn{0.58}
+\block{Which LLM? (E2 + E3)}{
+  \fig{F7.pdf}{6.0in}\par\vspace{3mm}
+  \footnotesize Sudden braking, $n=\nm{n}$; $k_{\mathrm{nat}} = \lceil \text{latency}\times1\,\text{Hz}\rceil$,
+  latency one request at a time on the RTX Pro 6000.\par
   \vspace{3mm}\small
-  \textbf{Speed beats size.} All four are safe when instant. At their real speed none helps
-  significantly; the fastest, gpt-oss-120b (\nm{lat:gptoss}\,s), comes closest
-  (\nm{e2cr:gptoss:hf:nat} vs \nm{cr:dqn:brake:x}, \nm{E2P:gptoss:hf:nat}).
+  \begin{itemize}[itemsep=5pt]
+    \item \textbf{No model beats the DQN at its own speed.} Instant, almost all are far safer;
+          at $k_{\mathrm{nat}}$ none is significantly better. Closest: gpt-oss-120b
+          (\nm{lat:gptoss}\,s), \nm{e2cr:gptoss:hf:nat} vs \nm{cr:dqn:brake:x}, \nm{E2P:gptoss:hf:nat}.
+    \item \textbf{Smaller isn't faster.} The 4B dense models take \nm{lat:small:min}--\nm{lat:small:max}\,s:
+          they write \nm{tok:small:min}--\nm{tok:small:max} tokens at only
+          \nm{tps:small:min}--\nm{tps:small:max} tokens/s. Only the sparse gpt-oss models
+          (\nm{lat:gptoss20}--\nm{lat:gptoss}\,s) get near 2\,s. \textbf{The target is $\le$\,1\,s.}
+  \end{itemize}
 }
 \end{subcolumns}
-\block{A failure case: stale advice overrides the DQN}{
-  \begin{minipage}[c]{0.60\linewidth}
-    \fig{F6.pdf}{3.7in}
-  \end{minipage}\hfill
-  \begin{minipage}[c]{0.38\linewidth}\small
-    Sudden braking, $k=4$, seed 14. The lead brakes at $t=9$. The LLM was asked at $t=8$,
-    just \emph{before} the braking. Its ``IDLE'' arrives at $t=12$, overrides the DQN's
-    SLOWER, and the car crashes. The filter rejects that advice on age, and the car survives.
-    {\footnotesize (An example, not the typical episode.)}
-  \end{minipage}
+\begin{subcolumns}
+\subcolumn{0.56}
+\block{A failure case: stale advice}{
+  {\centering\fig{F6.pdf}{3.4in}\par}\vspace{3mm}\small
+  Sudden braking, $k=4$, seed 14. The lead brakes at $t=9$. The LLM was asked at $t=8$,
+  just \emph{before} the braking. Its ``IDLE'' arrives at $t=12$, overrides the DQN's
+  SLOWER, and the car crashes. The filter rejects that advice on age, and the car survives.
+  {\footnotesize (An example, not the typical episode.)}
 }
+\subcolumn{0.44}
 \block{Takeaways}{
-  \begin{minipage}[c]{0.47\linewidth}
-  \keybox{\textbf{Ask the LLM only if it can answer within about 1\,s.} Otherwise a faster
-    model, or predicting the scene $k$ steps ahead, beats a bigger model.}
-  \end{minipage}\hfill
-  \begin{minipage}[c]{0.51\linewidth}\small
-  A freshness filter can't rescue slow advice; it only stops it from doing harm.\par\vspace{2mm}
-  \textbf{Limitations:} simulated delay; highway only; a weak DQN (part of why fresh advice
-  helps so much); one LLM in E1; the LLM-only driver idles while it waits.
-  \end{minipage}
+  \keybox{\textbf{Ask the LLM only if it answers within about 1\,s.} None of our
+    \nm{nmodels:run} models does: short answers and sparse models matter more than size.}\par\vspace{3mm}
+  \small A freshness filter can't rescue slow advice; its age rule only stops it from doing
+  harm.\par\vspace{2mm}
+  \footnotesize\textbf{Limitations:} simulated delay; highway only; a weak DQN (part of why
+  fresh advice helps so much); one LLM in E1, braking only in E2/E3 and the ablation; the
+  LLM-only driver idles while it waits.
 }
+\end{subcolumns}
 \end{columns}
 \end{document}

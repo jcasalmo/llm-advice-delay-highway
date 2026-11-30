@@ -1,9 +1,10 @@
 """Write the report/poster numbers and tables from the result CSVs, so no number is typed by hand.
 
-Reads results/summary/{main_table,model_table,paired_tests,cells_run}.csv and writes
+Reads results/summary/{main_table,model_table,paired_tests,cells_run,ablation_table,
+fast_model_table,latency_table}.csv and writes
   report/tables/numbers.tex   \\nm{key} macros (collision rates, CIs, distances, p-values, ...)
   report/tables/main.tex      Table: E1 collision rate per scenario x method x k
-  report/tables/models.tex    Table: E2 per model: latency, k_nat, collision at k = 0 and k = k_nat
+  report/tables/models.tex    Table: E2 + E3, all nine models: latency, tokens, k_nat, collision at k = 0 and k_nat
   report/tables/e2_tests.csv  E2 McNemar tests vs DQN at each model's k_nat
 
 The E2 tests need the raw episode rows (results/raw/grid_models/*.jsonl + the DQN rows in
@@ -32,7 +33,12 @@ KS = [0, 1, 2, 4, 8, 16]
 M_SHORT = {"dqn": "dqn", "hybrid_unfiltered": "hu", "hybrid_filtered": "hf", "llm_only": "llm"}
 M_LABEL = {"hybrid_unfiltered": "Unfiltered", "hybrid_filtered": "Filtered", "llm_only": "LLM only"}
 MODELS = ["qwen38-27b", "qwen36-35b-a3b", "gemma4-31b", "gptoss-120b"]
-M_KEY = {"qwen38-27b": "qwen38", "qwen36-35b-a3b": "qwen36", "gemma4-31b": "gemma4", "gptoss-120b": "gptoss"}
+M_KEY = {"qwen38-27b": "qwen38", "qwen36-35b-a3b": "qwen36", "gemma4-31b": "gemma4", "gptoss-120b": "gptoss",
+         # E3 (fast models)
+         "gptoss-20b": "gptoss20", "qwen35-4b": "qwen354b", "gemma4-e4b": "gemma4e4b", "gpt4o-mini": "gpt4omini",
+         "qwen35-9b": "qwen359b"}
+AB_KEY = {"none": "none", "age_only": "age", "scene_only": "scene", "ttc_only": "ttc", "scene_ttc": "scttc",
+          "full": "full"}
 
 
 def rate(x: float) -> str:
@@ -200,9 +206,59 @@ def main() -> None:
         for k in [str(int(r.k))] + (["nat"] if bool(r.is_k_nat) else []):
             nm[f"e2p:{mk}:{m}:{k}"] = pval(r.mcnemar_p)
             nm[f"E2P:{mk}:{m}:{k}"] = pmath(r.mcnemar_p)
-    lat = model_t.drop_duplicates("model")
-    nm["lat:min"] = f"{lat.latency_mean_s.min():.0f}"
-    nm["lat:max"] = f"{lat.latency_mean_s.max():.0f}"
+
+    # ---- latency of all nine models (E2 + E3) ----
+    lat_t = pd.read_csv(SUM / "latency_table.csv")
+    for _, r in lat_t.iterrows():
+        mk = M_KEY[r.model]
+        nm[f"lat:{mk}"] = f"{r.latency_mean_s:.1f}"
+        nm[f"knat:{mk}"] = str(int(r.k_nat))
+        nm[f"tok:{mk}"] = f"{r.tokens_out_mean_all:.0f}"
+        nm[f"tps:{mk}"] = f"{r.decode_tok_s:.0f}"
+        nm[f"capped:{mk}"] = pct(r.hit_max_tokens_rate)
+    open_ = lat_t[~lat_t.model.str.startswith("gpt4o")]
+    nm["lat:min"] = f"{open_.latency_mean_s.min():.1f}"
+    nm["lat:max"] = f"{open_.latency_mean_s.max():.1f}"
+    nm["nmodels"] = str(len(lat_t))
+    small = lat_t[lat_t.model.isin(["qwen35-4b", "gemma4-e4b"])]
+    nm["tps:small:min"] = f"{small.decode_tok_s.min():.0f}"
+    nm["tps:small:max"] = f"{small.decode_tok_s.max():.0f}"
+    nm["tok:small:min"] = f"{small.tokens_out_mean_all.min():.0f}"
+    nm["tok:small:max"] = f"{small.tokens_out_mean_all.max():.0f}"
+    nm["lat:small:min"] = f"{small.latency_mean_s.min():.0f}"
+    nm["lat:small:max"] = f"{small.latency_mean_s.max():.0f}"
+
+    # ---- E3: fast models (brake, paired McNemar vs the DQN in the CSV) ----
+    fast_t = pd.read_csv(SUM / "fast_model_table.csv")
+    for _, r in fast_t.iterrows():
+        mk = M_KEY[r.model]
+        m = M_SHORT[r.method]
+        for k in [str(int(r.k))] + (["nat"] if bool(r.is_k_nat) else []):
+            nm[f"e3cr:{mk}:{m}:{k}"] = rate(r.collision_rate)
+            nm[f"e3dist:{mk}:{m}:{k}"] = f"{r.distance_mean:.0f}"
+            nm[f"e3p:{mk}:{m}:{k}"] = pval(r.vs_dqn_mcnemar_p)
+            nm[f"E3P:{mk}:{m}:{k}"] = pmath(r.vs_dqn_mcnemar_p)
+    nm["episodes:e3"] = str(int(fast_t.n.sum()))
+    ran = set(model_t.model) | set(fast_t.model)
+    nm["nmodels:run"] = str(len(ran))
+
+    # ---- filter ablation (brake, Qwen3.8-27B; 'none' and 'full' are the E1 cells) ----
+    ab_t = pd.read_csv(SUM / "ablation_table.csv")
+    for _, r in ab_t.iterrows():
+        key = f"{AB_KEY[r.rules]}:{int(r.k)}"
+        nm[f"abcr:{key}"] = rate(r.collision_rate)
+        nm[f"abdist:{key}"] = f"{r.distance_mean:.0f}"
+        nm[f"abapp:{key}"] = pct(r.applied_share)
+        nm[f"abrejscene:{key}"] = pct(r.rejected_scene_share)
+        nm[f"abp:dqn:{key}"] = pval(r.vs_dqn_mcnemar_p)
+        nm[f"abP:dqn:{key}"] = pmath(r.vs_dqn_mcnemar_p)
+        nm[f"abW:dqn:{key}"] = pmath(r.vs_dqn_wilcoxon_p)
+        if pd.notna(r.vs_unf_mcnemar_p):
+            nm[f"abP:unf:{key}"] = pmath(r.vs_unf_mcnemar_p)
+            nm[f"abW:unf:{key}"] = pmath(r.vs_unf_wilcoxon_p)
+    new_ab = ab_t[~ab_t.rules.isin(["none", "full"])]
+    nm["episodes:abl"] = str(int(new_ab.n.sum()))
+    nm["abpmin:dqn"] = pval(ab_t[ab_t.rules != "none"].vs_dqn_mcnemar_p.min())
 
     # ---- engineering ----
     llm_rows = pd.concat([main_t[main_t.method != "dqn"], model_t])
@@ -212,6 +268,8 @@ def main() -> None:
     nm["check:max"] = pct(chk.max())
     nm["episodes"] = f"{int(cells.n.sum()):,}".replace(",", "\\,")
     nm["cells"] = str(len(cells))
+    tot = int(cells.n.sum()) + int(new_ab.n.sum()) + int(fast_t.n.sum())
+    nm["episodes:all"] = f"{tot:,}".replace(",", "\\,")
     nm["e1cells"] = str(len(main_t))
     nm["n"] = str(int(cells.n.min())) if cells.n.min() == cells.n.max() else f"{cells.n.min()}--{cells.n.max()}"
 
@@ -256,29 +314,35 @@ def main() -> None:
     L += ["\\bottomrule", "\\end{tabular}"]
     (OUT / "main.tex").write_text("\n".join(L) + "\n")
 
-    # ---- Table: E2 ----
-    L = ["% Generated by scripts/table_to_tex.py from results/summary/model_table.csv + report/tables/e2_tests.csv.",
-         "\\begin{tabular}{@{}lccccc@{}}", "\\toprule",
-         " & & & \\multicolumn{3}{c}{collision rate (brake)}\\\\", "\\cmidrule(l){4-6}",
-         "Model & lat. (s) & $k_{\\mathrm{nat}}$ & $k{=}0$ & LLM only & Filtered\\\\",
-         " & & & LLM only & $k{=}k_{\\mathrm{nat}}$ & $k{=}k_{\\mathrm{nat}}$\\\\", "\\midrule"]
-    order = model_t.drop_duplicates("model").sort_values("latency_mean_s")
-    for _, r in order.iterrows():
-        mk = M_KEY[r.model]
-        v0 = nm[f"e2cr:{mk}:llm:0"]
-        vl = nm[f"e2cr:{mk}:llm:nat"]
-        vf = nm[f"e2cr:{mk}:hf:nat"]
+    # ---- Table: E2 + E3, every model at k = 0 and at its own k_nat (brake) ----
+    e2sig = {(r.model, r.method, int(r.k)): (r.mcnemar_p, r.coll, r.coll_dqn) for _, r in e2.iterrows()}
+    for _, r in fast_t.iterrows():
+        e2sig[(r.model, r.method, int(r.k))] = (r.vs_dqn_mcnemar_p, r.collision_rate, r.dqn_collision)
 
-        def mark(v, m, k):
-            row = e2[(e2.model == r.model) & (e2.method == m) & (e2.k == k)]
-            if row.empty or row.mcnemar_p.iloc[0] >= 0.05:
-                return v
-            return f"\\textbf{{{v}}}" if row.coll.iloc[0] < row.coll_dqn.iloc[0] else f"{v}$^\\dagger$"
+    def mark(model, method, k):
+        p, c, cd = e2sig[(model, method, k)]
+        v = rate(c)
+        if p >= 0.05:
+            return v
+        return f"\\textbf{{{v}}}" if c < cd else f"{v}$^\\dagger$"
+
+    short = {"Qwen3.6-35B-A3B": "Qwen3.6-35B-A3B", "gpt-4o-mini (API)": "gpt-4o-mini (API)"}
+    L = ["% Generated by scripts/table_to_tex.py from results/summary/{latency_table,model_table,fast_model_table}.csv"
+         " + report/tables/e2_tests.csv.",
+         "\\begin{tabular}{@{}lrrrccc@{}}", "\\toprule",
+         " & & & & & \\multicolumn{2}{c}{collision, $k{=}0\\to k_{\\mathrm{nat}}$}\\\\", "\\cmidrule(l){6-7}",
+         "Model & lat. & tok. & tok/s & $k_{\\mathrm{nat}}$ & LLM only & Filtered\\\\", "\\midrule"]
+    for _, r in lat_t.sort_values("latency_mean_s").iterrows():
         kn = int(r.k_nat)
-        L.append(f"{r.label} & {r.latency_mean_s:.1f} & {kn} & {mark(v0, 'llm_only', 0)} & "
-                 f"{mark(vl, 'llm_only', kn)} & {mark(vf, 'hybrid_filtered', kn)}\\\\")
+        if (r.model, "llm_only", 0) in e2sig and (r.model, "llm_only", kn) in e2sig:
+            cl = f"{mark(r.model, 'llm_only', 0)}$\\to${mark(r.model, 'llm_only', kn)}"
+            cf = f"{mark(r.model, 'hybrid_filtered', 0)}$\\to${mark(r.model, 'hybrid_filtered', kn)}"
+        else:
+            cl, cf = "\\multicolumn{2}{c}{not run: fails parsing}", None
+        row = f"{short.get(r.label, r.label)} & {r.latency_mean_s:.1f} & {r.tokens_out_mean_all:.0f} & {r.decode_tok_s:.0f} & {kn} & {cl}"
+        L.append(row + (f" & {cf}" if cf else "") + "\\\\")
     d = main_t[(main_t.method == "dqn") & (main_t.scenario == "brake")].iloc[0]
-    L += ["\\midrule", f"DQN only & -- & -- & \\multicolumn{{3}}{{c}}{{{rate(d.collision_rate)}}}\\\\",
+    L += ["\\midrule", f"DQN only & & & & & \\multicolumn{{2}}{{c}}{{{rate(d.collision_rate)}}}\\\\",
           "\\bottomrule", "\\end{tabular}"]
     (OUT / "models.tex").write_text("\n".join(L) + "\n")
     print(f"wrote {len(nm)} numbers, main.tex, models.tex to {OUT.relative_to(ROOT)}")
