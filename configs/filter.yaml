@@ -18,3 +18,8 @@ presets:
   scene_only: {rules: [scene]}
   ttc_only: {rules: [ttc]}
   scene_ttc: {rules: [scene, ttc]}
+  # E5 default for hybrid_filtered_pred: with prediction the advice is about the arrival step, and
+  # its age at arrival is exactly k by construction, so the age rule would only be a k cut-off.
+  # The scene rule (predicted scene vs the scene that arrived) checks the prediction instead.
+  # would_fail_age is still logged; use filter=full + a per-cell A_max to include age.
+  pred: {rules: [scene, ttc]}

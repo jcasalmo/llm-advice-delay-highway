@@ -5,6 +5,14 @@ Methods built here: idm, random, dqn, hybrid_unfiltered, hybrid_filtered (cell f
 base=dqn|idm|random, advisor=mock|noisymock|dilu, p_bad, filter=<preset>, A_max/TTC_min/gap_min,
 dqn_model). llm_only and the 'dilu' advisor are registered by session B's
 policies/llm_only.py (imported on demand).
+
+E5 (delay compensation by scene prediction, llmdelay.predict): hybrid_unfiltered_pred,
+hybrid_filtered_pred and llm_only_pred are the same drivers with the query describing the scene
+predicted for the arrival step. Any hybrid cell can also carry `predict: true`. Filtered
+predicted hybrids default to the filter preset `pred` (scene + ttc; the scene rule compares the
+predicted scene with the arrived one) unless the cell names a `filter`; A_max / TTC_min /
+gap_min are per-cell overrides as usual. llm_only_pred takes `llm` (DiLu backend key) or
+`advisor` (e.g. mock) like the hybrids.
 """
 from __future__ import annotations
 
@@ -54,23 +62,52 @@ def build_hybrid(cell: dict):
     from llmdelay.filter import StalenessFilter, load_filter_config
     from llmdelay.policies.hybrid import HybridPolicy
 
+    m = cell["method"]
+    predict = m.endswith("_pred") or bool(cell.get("predict", False))
     filt = None
-    if cell["method"] == "hybrid_filtered":
+    if m.startswith("hybrid_filtered"):
         overrides = {k: cell[k] for k in ("A_max", "TTC_min", "gap_min") if k in cell}
-        filt = StalenessFilter(load_filter_config(cell.get("filter"), **overrides))
+        preset = cell.get("filter") or ("pred" if predict else None)
+        filt = StalenessFilter(load_filter_config(preset, **overrides))
     adv = build_advisor(cell)
-    return HybridPolicy(build_base(cell), adv, int(cell.get("k", 0)), filt, name=cell["method"],
-                        backend=getattr(adv, "backend", None))
+    return HybridPolicy(build_base(cell), adv, int(cell.get("k", 0)), filt, name=m,
+                        backend=getattr(adv, "backend", None), predict=predict)
+
+
+def build_llm_only_pred(cell: dict):
+    """llm_only_pred: session B's LLM-only driver, with the query describing the predicted scene.
+    Subclasses B's LLMOnlyPolicy (its file is not changed); the advisor comes from `advisor`
+    (default dilu, with `llm`)."""
+    from llmdelay.delay import DelayedAdvisor
+    from llmdelay.policies.llm_only import LLMOnlyPolicy
+
+    class LLMOnlyPredPolicy(LLMOnlyPolicy):
+        name = "llm_only_pred"
+
+        def reset(self, env, seed: int) -> None:
+            super().reset(env, seed)
+            self.delayed = DelayedAdvisor(self.rec, self.k, predict=True)
+
+        def episode_info(self) -> dict:
+            return {**super().episode_info(), "predict": True}
+
+    adv = build_advisor(cell)
+    return LLMOnlyPredPolicy(adv, k=int(cell.get("k", 0)), backend=getattr(adv, "backend", None))
+
+
+HYBRID_METHODS = ("hybrid_unfiltered", "hybrid_filtered", "hybrid_unfiltered_pred", "hybrid_filtered_pred")
 
 
 def build_policy(cell: dict):
     m = cell["method"]
-    if m not in POLICY_BUILDERS and m not in ("idm", "random", "dqn", "hybrid_unfiltered", "hybrid_filtered"):
+    if m not in POLICY_BUILDERS and m not in ("idm", "random", "dqn", "llm_only_pred", *HYBRID_METHODS):
         _load_plugins()
     if m in POLICY_BUILDERS:
         return POLICY_BUILDERS[m](cell)
-    if m in ("hybrid_unfiltered", "hybrid_filtered"):
+    if m in HYBRID_METHODS:
         return build_hybrid(cell)
+    if m == "llm_only_pred":
+        return build_llm_only_pred(cell)
     if m == "idm":
         from llmdelay.policies.idm import IDMPolicy
         return IDMPolicy()

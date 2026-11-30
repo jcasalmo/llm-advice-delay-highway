@@ -11,6 +11,12 @@ The advisor is called at query time, when env and snapshot match (DiLu's describ
 live env). The delay is simulated: the simulator waits for the answer, so results are
 deterministic given the answers.
 
+predict=True (E5, llmdelay.predict): the query describes the scene predicted for the arrival step
+t + k instead of the scene at t. The advisor is called inside `predicted_scene(env, k)` (the live
+env temporarily holds the predicted state, restored afterwards) with the snapshot taken there, so
+`advice.query_snapshot` is the predicted scene (its .t = t + k) and the filter's scene rule
+checks the prediction against the scene that actually arrives. `advice.query_t` stays t.
+
 Queries whose answer could only arrive after the episode's last decision step
 (t + k > duration - 1) are not sent (skip_unreachable=True): they could never affect driving
 and would only cost GPU time.
@@ -19,6 +25,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from llmdelay.predict import predicted_scene
 from llmdelay.snapshot import Snapshot, take_snapshot
 
 DELAYS = (0, 1, 2, 4, 8, 16)
@@ -32,13 +39,15 @@ class DelayLog:
 
 
 class DelayedAdvisor:
-    def __init__(self, advisor, k: int, *, skip_unreachable: bool = True, horizon: int | None = None):
+    def __init__(self, advisor, k: int, *, skip_unreachable: bool = True, horizon: int | None = None,
+                 predict: bool = False):
         if int(k) < 0:
             raise ValueError("k must be >= 0")
         self.advisor = advisor
         self.k = int(k)
         self.skip_unreachable = skip_unreachable
         self.horizon = horizon  # number of decision steps; read from env if None
+        self.predict = bool(predict)
         self.pending = None  # (advice, due_step)
         self.log = DelayLog()
         self._exhausted = False
@@ -64,8 +73,13 @@ class DelayedAdvisor:
             self.log.skipped_unreachable += 1
             self._exhausted = True  # t only grows, so no later query could arrive either
             return
-        snap: Snapshot = take_snapshot(env, t)
-        adv = self.advisor.advise(env, snap)
+        if self.predict and self.k > 0:
+            with predicted_scene(env, self.k):
+                snap: Snapshot = take_snapshot(env, t + self.k)
+                adv = self.advisor.advise(env, snap)
+        else:
+            snap = take_snapshot(env, t)
+            adv = self.advisor.advise(env, snap)
         adv.query_t = t
         adv.query_snapshot = snap
         self.pending = (adv, t + self.k)
