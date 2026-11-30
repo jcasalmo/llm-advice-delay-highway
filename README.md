@@ -2,17 +2,18 @@
 
 ROB 535 / NAVARCH 565 (University of Michigan, Fall 2026) final project, Team 4: Julio Casal, Vijay Ravi, Hansheng Liu.
 
-LLM drivers can reason about traffic in words, but they are slow. We study what happens when a large language model's driving advice arrives late. In [highway-env](https://github.com/Farama-Foundation/HighwayEnv), a CNN-DQN drives at every step (1 Hz), and a [DiLu](https://github.com/PJLab-ADG/DiLu)-style LLM driver gives advice that arrives *k* decision steps after the scene it was computed from. We compare four drivers (DQN only, unfiltered hybrid, filtered hybrid, LLM only) over k ∈ {0, 1, 2, 4, 8, 16}, in three traffic scenarios with 30 paired seeds. The filter rejects advice that is too old, was made for a scene that has changed, or fails a time-to-collision check, and an ablation tests its rules one at a time. Two more experiments run eight LLMs at their measured latency: four open models in E2 and four faster ones in E3 (gpt-oss-20b, Qwen3.5-4B, Gemma-4-E4B, and gpt-4o-mini through the API). The open models were served with vLLM on one RTX Pro 6000.
+LLM drivers can reason about traffic in words, but they are slow. We study what happens when a large language model's driving advice arrives late. In [highway-env](https://github.com/Farama-Foundation/HighwayEnv), a CNN-DQN drives at every step (1 Hz), and a [DiLu](https://github.com/PJLab-ADG/DiLu)-style LLM driver gives advice that arrives *k* decision steps after the scene it was computed from. We compare four drivers (DQN only, unfiltered hybrid, filtered hybrid, LLM only) over k ∈ {0, 1, 2, 4, 8, 16}, in three traffic scenarios with 30 paired seeds. The filter rejects advice that is too old, was made for a scene that has changed, or fails a time-to-collision check, and an ablation tests its rules one at a time. Two more experiments run eight LLMs at their measured latency: four open models in E2 and four faster ones in E3 (gpt-oss-20b, Qwen3.5-4B, Gemma-4-E4B, and gpt-4o-mini through the API). The open models were served with vLLM on one RTX Pro 6000. E4 asks for the answer only, without DiLu's step-by-step reasoning (so far with gpt-4o-mini; the open models are pending).
 
-**Results** (3 570 episodes; findings 1–14 in `results/summary/FINDINGS.md`):
+**Results** (3 840 episodes; findings 1–18 in `results/summary/FINDINGS.md`):
 
 - Fresh advice cuts collisions sharply: dense traffic goes from .83 to .10 (p < 0.001).
 - The benefit is gone by a delay of about 2 s.
 - The filter keeps the hybrid from ever being worse than the DQN alone, but it cannot rescue stale advice (H2 is not supported).
 - The ablation shows the age rule is what makes the filter safe. Without it, the scene and TTC checks still pass 37% of stale advice at k = 4 (.70 collisions vs the DQN's .63). The scene rule discards stale but cautious advice, which is why the full filter collides more often than no filter at k = 2 (.60 vs .47, n.s.).
 - No model beats the DQN at its own speed. The open models answer in 1.6–21.9 s. The closest is gpt-oss-120b (1.9 s): .50 vs .63, p = 0.34.
-- Smaller is not faster. The 4B dense models take 5–9 s, because they write 575–901 tokens at only 98–120 tokens/s. Only the sparse gpt-oss models get near 2 s.
-- Takeaway: ask the LLM only if it can answer within about a second.
+- Smaller is not faster. The 4B dense models take 5–9 s, because they write 575–901 tokens at only 98–120 tokens/s. Only the sparse gpt-oss models get near 2 s. The length of the reasoning, not model size, sets the latency.
+- With a short-answer prompt (E4), gpt-4o-mini drops from 6.4 s to 0.78 s (k_nat = 1), and at its own speed it beats the DQN: braking .10 vs .63 (filtered hybrid and LLM only), dense .37 vs .83 (filtered hybrid), all p < 0.001. The cost is in dense traffic, where the LLM alone at k = 0 collides in .30 (Qwen3.8 with reasoning: .10); the filtered hybrid stays at .07. Caveat: this is an API model, with latency measured over the network from one Mac, and the open models' E4 runs are pending.
+- Takeaway: fresh advice helps only within about a second; reasoning length, not model size, sets the latency; with a short-answer prompt a cheap model beats the DQN at its real speed.
 
 | | |
 |---|---|
@@ -94,7 +95,7 @@ python scripts/run_grid.py --config configs/grid_ablation.yaml --llm qwen38-27b 
 bash cluster/fast_job.sh <model>   # E3: benchmark, drop if < 80% parse, then configs/grid_fast.yaml
 ```
 
-Seeds: evaluation 0–29, filter tuning 100–104, DQN training ≥ 10 000. All runs together took about 9.6 GPU-hours on one RTX Pro 6000, plus $1.2 of API calls, with about 128 episodes in flight to use vLLM's batching. The runs are resumable and sliceable (`--slice i/N`), and `cluster/` has the Slurm scripts.
+Seeds: evaluation 0–29, filter tuning 100–104, DQN training ≥ 10 000. All runs together took about 9.6 GPU-hours on one RTX Pro 6000, plus $3.4 of API calls, with about 128 episodes in flight to use vLLM's batching. The runs are resumable and sliceable (`--slice i/N`), and `cluster/` has the Slurm scripts.
 
 ## Licenses
 

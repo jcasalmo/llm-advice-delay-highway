@@ -45,9 +45,11 @@ scenarios and 30 paired seeds, ablate the filter's rules, and run \nm{nmodels:ru
 measured latencies. Fresh advice cuts collisions sharply (dense traffic: \nm{cr:dqn:dense:x} to
 \nm{cr:hf:dense:0}), but the benefit is gone by a delay of 2\,s. The filter's age rule keeps the
 hybrid from ever being worse than the DQN alone, but no combination of rules rescues stale
-advice. At their real latencies none of the models helps significantly. Small models are not
-faster, because they write longer answers; only sparse mixture-of-experts models come near
-2\,s. LLM advice is worth asking for only if it arrives within about a second.
+advice. With DiLu's step-by-step reasoning, no model helps significantly at its real latency:
+the length of the reasoning, not model size, sets the latency. Asking for the answer only cuts
+gpt-4o-mini's latency from \nm{e4latcot} to \nm{e4lat}\,s, and at its real speed it beats the
+DQN (braking: \nm{e4cr:brake:hf:nat} vs.\ \nm{cr:dqn:brake:x} collisions). Fresh advice helps
+only within about a second.
 \end{abstract}
 
 % =====================================================================
@@ -60,9 +62,8 @@ model on one RTX Pro 6000 GPU in our benchmark, while a highway driver acts ever
 the time the advice arrives, the scene it was written for has moved on.
 
 Fast--slow systems run the LLM asynchronously next to a real-time
-controller~\cite{chen2024asyncdriver,zhang2025adadrive,xu2025fastslow}, but evaluate at the
-latency of their own setup. How quickly advice loses its value as it ages, and whether stale
-advice should be discarded, remains largely unexplored. We ask:
+controller~\cite{chen2024asyncdriver,zhang2025adadrive,xu2025fastslow}, at the latency of their
+own setup; how fast advice loses its value as it ages remains largely unexplored. We ask:
 \emph{how does delayed LLM advice affect the safety and efficiency of an autonomous vehicle,
 and can filtering out outdated recommendations recover its value?}
 
@@ -72,9 +73,10 @@ for age, scene change and safety before it is used. Our contributions are
 (i) a controlled delay study of four drivers for $k\in\kset$ steps in three highway scenarios
 with 30 paired seeds; (ii) a staleness filter combining an age limit, a scene-change test and a
 time-to-collision (TTC) check, with an ablation of its rules; (iii) a comparison of
-\nm{nmodels:run} LLMs, from 4B dense to 120B sparse models, each run at its measured latency.
-We find that advice helps only while it is at most about 1\,s old, that the filter is a
-safety floor rather than a booster, and that none of the models is fast enough. Code and data
+\nm{nmodels:run} LLMs, from 4B dense to 120B sparse models, each at its measured latency, and a
+short-answer prompt. We find that advice helps only while it is at most about 1\,s old, that
+the filter is a safety floor rather than a booster, and that dropping the reasoning, not
+shrinking the model, brings an LLM within that window. Code and data
 are public.
 
 % =====================================================================
@@ -96,7 +98,7 @@ explicit rule for discarding it.
 \section{Method}
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.62\textwidth]{figures/fig_system.pdf}
+  \includegraphics[width=0.56\textwidth]{figures/fig_system.pdf}
   \caption{System overview. The CNN-DQN acts at every decision step (1\,Hz). The LLM is queried
   asynchronously with one query in flight; its advice, computed from snapshot $S_{t_q}$, arrives
   $k$ steps later. In the filtered hybrid, the filter compares the query-time snapshot with
@@ -184,17 +186,15 @@ only for lane changes. The advice is rejected if
   \min(\mathrm{TTC}_f, \mathrm{TTC}_r) < \ttcmin \quad\text{or}\quad \min(g_f, g_r) < \gmin ,
 \end{equation}
 with $\ttcmin = 3$\,s and $\gmin = 10$\,m. ``Slower'' is exempt from this rule: falling back to
-the DQN cannot be more conservative than braking. $\amax$ and $\ttcmin$ were chosen from a
-grid of 12 pairs on separate tuning seeds (100--104, 45 episodes per pair); several pairs tied
-within 1--3 episodes, so they are a reasonable setting rather than a sharp optimum.
+the DQN cannot be more conservative than braking. $\amax$ and $\ttcmin$ were chosen from 12
+pairs on tuning seeds 100--104; several tied within 1--3 of 45 episodes.
 
 % =====================================================================
 \section{Experimental Setup}
 \textbf{Simulator.} highway-env 1.8.2, \texttt{highway-v0} with four lanes, one decision
 per second (simulation at 15\,Hz) and 40-step episodes that end early on a collision. The ego
-target speeds are DiLu's nine values from 5 to 32\,m/s, so the car can brake hard. One
-environment factory builds every driver's environment, so all drivers face the same traffic
-for the same seed. Three scenarios share the road, so one DQN covers all of them:
+target speeds are DiLu's nine values from 5 to 32\,m/s, so the car can brake hard. Each
+seed gives every driver the same traffic. Three scenarios share the road, so one DQN covers all of them:
 \emph{dense} (30 IDM vehicles, density 2.0), \emph{sudden braking} (20 vehicles; at a random
 step in $[8,15]$ the lead vehicle brakes to 5\,m/s at $-6$\,m/s$^2$) and \emph{aggressive} (25
 aggressive drivers, density 1.0).
@@ -218,8 +218,7 @@ request at a time, and each model's natural delay is $k_{\mathrm{nat}}=\lceil\te
 \times 1\,\text{Hz}\rceil$.
 
 \textbf{Experiments.} \emph{E1 (main grid)}: 4 drivers $\times$ $k\in\kset$ $\times$ 3
-scenarios $\times$ 30 seeds with Qwen3.8-27B. The DQN does not depend on $k$ and runs once per
-scenario. \emph{E2 (model comparison)}: the four LLMs $\times$ \{LLM only, filtered hybrid\}
+scenarios $\times$ 30 seeds with Qwen3.8-27B. \emph{E2 (model comparison)}: the four LLMs $\times$ \{LLM only, filtered hybrid\}
 $\times$ $k\in\{0,2,8,k_{\mathrm{nat}}\}$ on the sudden-braking scenario: Qwen3.8-27B,
 Qwen3.6-35B-A3B~\cite{qwen36_35b_a3b}, Gemma-4-31B~\cite{gemma4} and
 gpt-oss-120b~\cite{gptoss2025}. \emph{E3 (fast models)}: the same with $k\in\{0,1,2,k_{\mathrm{nat}}\}$
@@ -227,7 +226,9 @@ for gpt-oss-20b, Qwen3.5-4B~\cite{qwen35}, Gemma-4-E4B and, through OpenAI's API
 laptop, $k\in\{0,k_{\mathrm{nat}}\}$ only, for cost), gpt-4o-mini~\cite{gpt4omini}. Qwen3.5-9B
 was benchmarked but dropped: \nm{capped:qwen359b}\% of its answers hit the token cap and most
 failed to parse. \emph{Ablation}: the filtered hybrid with only some rules (age, scene, TTC,
-scene + TTC), braking, $k\in\{2,4,8\}$. Evaluation uses seeds 0--29 for every cell, filter
+scene + TTC), braking, $k\in\{2,4,8\}$. \emph{E4 (short answers)}: DiLu's prompt asking only for
+the final \texttt{\#\#\#\# <action>}, gpt-4o-mini, braking and dense, $k\in\{0,k_{\mathrm{nat}}\}$;
+the open models' E4 runs are pending. Evaluation uses seeds 0--29 for every cell, filter
 thresholds are tuned on seeds 100--104 only, and the DQN is trained on seeds $\ge 10\,000$.
 Every cell ran in full, 30 seeds each: \nm{episodes:all} episodes. gpt-oss runs with low
 reasoning effort, the other open models with thinking off.
@@ -236,7 +237,7 @@ reasoning effort, the other open models with thinking off.
 (by reason). We report collision rates with Wilson 95\% intervals, means with bootstrap
 intervals, and compare drivers on the same seeds with the exact McNemar
 test (collisions) and the Wilcoxon signed-rank test (distance). All LLM runs together used about
-9.6 GPU-hours and \$1.2 of API calls.
+9.6 GPU-hours and \$3.4 of API calls.
 
 % =====================================================================
 \section{Results}
@@ -244,16 +245,14 @@ test (collisions) and the Wilcoxon signed-rank test (distance). All LLM runs tog
   \centering
   \includegraphics[width=\columnwidth]{figures/F1.pdf}
   \caption{Collision rate vs.\ advice delay $k$ (E1, Qwen3.8-27B, 30 seeds, Wilson 95\%
-  intervals); dashed: the DQN alone. Fresh advice makes every LLM driver far safer than the
-  DQN; by $k=2$ no hybrid is better.}
+  intervals); dashed: the DQN alone.}
   \label{fig:f1}
 \end{figure}
 
 \begin{table}[t]
 \centering
-\caption{Collision rate (E1, Qwen3.8-27B, 30 seeds per cell). \textbf{Bold}: fewer collisions
-than the DQN alone, $^\dagger$: more (exact McNemar on the same seeds, $p<0.05$). DQN only
-with its Wilson 95\% interval. Generated from \texttt{main\_table.csv}.}
+\caption{Collision rate (E1, 30 seeds per cell). \textbf{Bold}/$^\dagger$: fewer/more than
+the DQN alone (paired McNemar, $p<0.05$); DQN with its Wilson 95\% interval.}
 \label{tab:main}
 \footnotesize
 \setlength{\tabcolsep}{3.6pt}
@@ -271,8 +270,8 @@ price is speed: \nm{spd:llm0:min}--\nm{spd:llm0:max}\,m/s against the DQN's
 both hybrids still beat the DQN in dense traffic and under braking (all
 $p\le\nm{p:hf-dqn:brake:1}$); at $k=2$ no hybrid differs significantly from it; for $k\ge4$ no
 LLM driver is better in any scenario. \textbf{H1 is supported}: here advice is useful only while
-it is at most about 1\,s old. The LLM-only driver fails outright at large $k$ (\nm{cr:llm:brake:4} under braking from
-$k=4$) because it idles until the first answer arrives: the cost of waiting, not of bad advice.
+it is at most about 1\,s old. The LLM-only driver fails at large $k$ (\nm{cr:llm:brake:4} under braking from $k=4$) because
+it idles until the first answer arrives.
 
 \subsection{Does the filter help? (H2)}
 The filter accepts almost all fresh advice (\nm{applied:all:1}\% at $k=1$), rejects
@@ -280,9 +279,7 @@ The filter accepts almost all fresh advice (\nm{applied:all:1}\% at $k=1$), reje
 \nm{rejttc:all:2}\% for TTC or gap), and rejects everything on age for $k\ge4$. In that last regime the filtered hybrid is the DQN, seed by seed. This is a
 floor: unfiltered stale advice costs distance (braking, $k=4$: \nm{dist:hu:brake:4} vs.\
 \nm{dist:hf:brake:4}\,m, Wilcoxon \nm{W:hf-hu:brake:4}), while the filtered hybrid keeps the
-DQN's. In one case (braking, $k=4$, seed 14; videos in the repository), an ``idle'' computed one
-step before the lead car brakes arrives four steps later, overrides the DQN's ``slower'', and
-the unfiltered hybrid crashes; the filter rejects it on age and the car survives. Collision differences at $k\ge4$ are not significant (braking, $k=4$:
+DQN's. Collision differences at $k\ge4$ are not significant (braking, $k=4$:
 \nm{bonly:hf-hu:brake:4} crashes avoided, \nm{aonly:hf-hu:brake:4} caused). Where the filter
 has a real choice, at $k=2$, it does not help: the filtered hybrid collides at least as often as
 the unfiltered one (\nm{cr:hf:dense:2}/\nm{cr:hf:brake:2}/\nm{cr:hf:aggressive:2} vs.\
@@ -295,16 +292,15 @@ advice at $k=4$, and the hybrid lands between the unfiltered one and the DQN
 (\nm{abcr:scttc:4} vs.\ \nm{abcr:none:4} and \nm{cr:dqn:brake:x} collisions;
 \nm{abdist:scttc:4} vs.\ \nm{abdist:none:4} and \nm{dist:dqn:brake:x}\,m). Content checks
 discard stale advice but do not make it useful; the age rule is what makes the filter safe. At
-$k=2$ the scene rule is what hurts: alone it raises collisions from \nm{abcr:none:2} to
-\nm{abcr:scene:2}, because the advice it rejects is mostly cautious (``slower'' or ``idle''),
-and the DQN often replaces it with ``faster''. The TTC rule alone is the best point
+$k=2$ the scene rule hurts (alone: \nm{abcr:none:2} to \nm{abcr:scene:2}): it rejects mostly
+cautious advice, which the DQN often replaces with ``faster''. The TTC rule alone is the best point
 (\nm{abcr:ttc:2} vs.\ \nm{cr:dqn:brake:x}, \nm{abP:dqn:ttc:2}). No rule set is significantly
 better than the DQN at any $k\ge2$ (all $p\ge\nm{abpmin:dqn}$).
 
 \subsection{Model comparison (E2, E3)}
 \begin{figure}[t]
   \centering
-  \includegraphics[width=0.76\columnwidth]{figures/F7.pdf}
+  \includegraphics[width=0.72\columnwidth]{figures/F7.pdf}
   \caption{Sudden braking (E2, E3): each model instant ($k=0$, hollow) and at its own latency
   ($k=k_{\mathrm{nat}}$, filled). Dashed: the DQN alone.}
   \label{fig:f7}
@@ -312,8 +308,8 @@ better than the DQN at any $k\ge2$ (all $p\ge\nm{abpmin:dqn}$).
 
 \begin{table}[t]
 \centering
-\caption{Latency (s), output tokens and decode speed per model, and braking collision rate.
-\textbf{Bold}/$^\dagger$: fewer/more than the DQN ($p<0.05$).}
+\caption{Latency (s), output tokens and decode speed per model, and braking collision rate
+(last model row: E4 short answers). \textbf{Bold}/$^\dagger$: fewer/more than the DQN ($p<0.05$).}
 \label{tab:models}
 \footnotesize
 \setlength{\tabcolsep}{3.2pt}
@@ -326,40 +322,49 @@ Instant, all models but Qwen3.5-4B are far safer than the DQN under braking
 is exactly the DQN. Only the two gpt-oss models ($k_{\mathrm{nat}}=2$) pass the age rule:
 filtered, gpt-oss-120b lands below the DQN (\nm{e2cr:gptoss:hf:nat} vs.\ \nm{cr:dqn:brake:x},
 \nm{E2P:gptoss:hf:nat}) and gpt-oss-20b above it (\nm{e3cr:gptoss20:hf:nat},
-\nm{E3P:gptoss20:hf:nat}). \textbf{Smaller is not faster.} Latency is roughly output tokens over
-decode speed. The 4B dense models decode only \nm{tps:small:min}--\nm{tps:small:max} tokens/s and
+\nm{E3P:gptoss20:hf:nat}). \textbf{Smaller is not faster.} The 4B dense models decode only \nm{tps:small:min}--\nm{tps:small:max} tokens/s and
 write \nm{tok:small:min}--\nm{tok:small:max} tokens, so they take
 \nm{lat:small:min}--\nm{lat:small:max}\,s, while the sparse gpt-oss-120b (5.1B active) writes
-\nm{tok:gptoss} at \nm{tps:gptoss}\,tokens/s. One second faster would matter: at $k=1$,
-gpt-oss-20b alone collides in \nm{e3cr:gptoss20:llm:1} of episodes (\nm{E3P:gptoss20:llm:1}),
-against \nm{e3cr:gptoss20:llm:2} at $k=2$.
+\nm{tok:gptoss} at \nm{tps:gptoss}\,tokens/s.
+
+\subsection{Short answers (E4)}
+For gpt-4o-mini, DiLu's reasoning is \nm{e4tokcot} tokens. Asking only for the final action, with
+the same scene, memories and action list, cuts the answer to \nm{e4tok} tokens and the latency
+from \nm{e4latcot} to \nm{e4lat}\,s, so $k_{\mathrm{nat}}=\nm{e4knat}$. At that speed it is the
+only model significantly better than the DQN (last row of Table~\ref{tab:models}): under braking
+\nm{e4cr:brake:llm:nat} alone and \nm{e4cr:brake:hf:nat} filtered vs.\ \nm{cr:dqn:brake:x}
+(\nm{E4P:brake:hf:nat}); in dense traffic \nm{e4cr:dense:hf:nat} filtered vs.\
+\nm{cr:dqn:dense:x} (\nm{E4P:dense:hf:nat}); every E4 cell at $k_{\mathrm{nat}}$ has $p\le\nm{e4pmax:nat}$. The price
+is small at $k=0$: under braking the LLM alone is as safe as with reasoning
+(\nm{e4cr:brake:llm:0} vs.\ \nm{e4cot:brake:llm:0}, \nm{E4Pcot:brake:llm:0}), but in dense
+traffic it collides in \nm{e4cr:dense:llm:0} (Qwen3.8 with reasoning: \nm{cr:llm:dense:0}),
+while the filtered hybrid stays at \nm{e4cr:dense:hf:0}. The car drives at
+\nm{e4spd:nat:min}--\nm{e4spd:nat:max}\,m/s, slower than the DQN. Caveats: the latency is an API
+model's, measured over the network from one laptop (\nm{e4latrun:min}--\nm{e4latrun:max}\,s per
+call during the runs, with 32 requests in flight), and the open models' E4 runs are pending.
 
 % =====================================================================
 \section{Discussion and Limitations}
 \textbf{When to ask.} At 1\,Hz, advice older than about 1\,s was no better than the base
-policy. Open models on one GPU answered in \nm{lat:min}--\nm{lat:max}\,s; even the fastest,
-gpt-oss-20b (\nm{lat:gptoss20}\,s), misses the window. Latency is set by the tokens a model writes and its decode
-speed, not its size, so shorter reasoning, sparse models and faster hardware matter more than a
-smaller model, as do prompts that decide for the scene $k$ steps ahead and learning when to
-ask~\cite{zhang2025adadrive}. The filter's value is a guarantee, not a gain: its age rule
-bounds the harm of stale advice at the base policy's level. A TTC-only filter, best at $k=2$ in the
-ablation but not tuned, is a lead for future work.
+policy. With DiLu's reasoning, open models on one GPU answered in
+\nm{lat:min}--\nm{lat:max}\,s and none beat the DQN at its own speed. Latency is set by the
+tokens a model writes and its decode speed, not its size: the reasoning, not the model, makes
+the advice late. Asking for the answer alone put a cheap model inside the window. Next are the
+open models with short answers, learning when to ask~\cite{zhang2025adadrive}, and predicting
+the scene $k$ steps ahead (implemented, not yet evaluated). The filter's value is a guarantee, not a gain: its age rule
+bounds the harm of stale advice at the base policy's level.
 
-\textbf{Limitations.} The delay is simulated, and real latency varies with load. We test
-highway driving only, with 30 seeds per cell, so intervals are wide (about $\pm0.15$). Our DQN
-is weak, which is part of why fresh advice helps so much; a stronger base policy would shrink
-the $k=0$ gain and make the floor more valuable. E1 uses one LLM, and E2, E3 and the ablation
-use only the braking scenario. The LLM-only driver idles while it waits; one that brakes while
-waiting would fare differently.
+\textbf{Limitations.} The delay is simulated; highway only; 30 seeds per cell (intervals about
+$\pm0.15$). Our DQN is weak, part of why fresh advice helps so much. E1 uses one LLM, E2, E3 and
+the ablation only braking. The LLM-only driver idles while it waits.
 
 % =====================================================================
 \section{Conclusion}
-Fresh advice from a DiLu-style LLM made a crash-prone DQN far safer, but the benefit
-disappeared within about 2\,s of delay. A staleness filter could only keep stale advice from
-doing harm, and its age rule is what does that. At their real speed, none of \nm{nmodels:run}
-models, from 4B dense to 120B sparse, helped significantly, and the small models were not the
-fast ones. An LLM co-pilot is worth asking only if it answers within about a second; until then,
-short answers, sparse models and predicting the future scene matter more than model size.
+Fresh LLM advice made a crash-prone DQN far safer, but only within about 1\,s. A staleness
+filter only keeps stale advice from doing harm. With step-by-step reasoning no model, 4B to
+120B, helped at its real speed: reasoning length, not size, set the latency. With a
+short-answer prompt a cheap model answered in under a second and beat the DQN at its real
+speed. Asking for less reasoning is the cheapest way into the window.
 
 \section*{Acknowledgment}
 We used U-M's Great Lakes cluster and DiLu's memories. Generative AI tools helped write code

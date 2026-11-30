@@ -1,7 +1,7 @@
 """Write the report/poster numbers and tables from the result CSVs, so no number is typed by hand.
 
 Reads results/summary/{main_table,model_table,paired_tests,cells_run,ablation_table,
-fast_model_table,latency_table}.csv and writes
+fast_model_table,latency_table,short_prompt_table}.csv and writes
   report/tables/numbers.tex   \\nm{key} macros (collision rates, CIs, distances, p-values, ...)
   report/tables/main.tex      Table: E1 collision rate per scenario x method x k
   report/tables/models.tex    Table: E2 + E3, all nine models: latency, tokens, k_nat, collision at k = 0 and k_nat
@@ -209,6 +209,7 @@ def main() -> None:
 
     # ---- latency of all nine models (E2 + E3) ----
     lat_t = pd.read_csv(SUM / "latency_table.csv")
+    lat_t = lat_t[~lat_t.model.str.endswith("-short")]  # E4 short-answer backends are handled below
     for _, r in lat_t.iterrows():
         mk = M_KEY[r.model]
         nm[f"lat:{mk}"] = f"{r.latency_mean_s:.1f}"
@@ -242,6 +243,37 @@ def main() -> None:
     ran = set(model_t.model) | set(fast_t.model)
     nm["nmodels:run"] = str(len(ran))
 
+    # ---- E4: short-answer prompt (gpt-4o-mini, API), paired vs the DQN in the CSV ----
+    sp_path = SUM / "short_prompt_table.csv"
+    short_t = pd.read_csv(sp_path) if sp_path.exists() else pd.DataFrame()
+    for _, r in short_t.iterrows():
+        m = M_SHORT[r.method]
+        for k in [str(int(r.k))] + (["nat"] if int(r.k) == int(r.k_nat) else []):
+            key = f"{r.scenario}:{m}:{k}"
+            nm[f"e4cr:{key}"] = rate(r.collision_rate)
+            nm[f"e4dist:{key}"] = f"{r.distance_mean:.0f}"
+            nm[f"e4spd:{key}"] = f"{r.avg_speed_mean:.1f}"
+            nm[f"E4P:{key}"] = pmath(r.vs_dqn_mcnemar_p)
+            nm[f"E4Phold:{key}"] = pmath(r.vs_dqn_hold_mcnemar_p)
+            if pd.notna(r.cot_collision):
+                nm[f"e4cot:{key}"] = rate(r.cot_collision)
+                nm[f"E4Pcot:{key}"] = pmath(r.vs_cot_mcnemar_p)
+    if not short_t.empty:
+        r0 = short_t.iloc[0]
+        nm["e4lat"] = f"{r0.latency_mean_s:.2f}"
+        nm["e4latp90"] = f"{r0.latency_p90_s:.2f}"
+        nm["e4latcot"] = f"{r0.cot_latency_mean_s:.1f}"
+        nm["e4tok"] = f"{r0.tokens_out_mean_all:.0f}"
+        nm["e4tokcot"] = f"{r0.cot_tokens_out_mean_all:.0f}"
+        nm["e4knat"] = str(int(r0.k_nat))
+        nm["e4latrun:min"] = f"{short_t.llm_latency_mean_s.min():.1f}"
+        nm["e4latrun:max"] = f"{short_t.llm_latency_mean_s.max():.1f}"
+        kn = short_t[short_t.k == short_t.k_nat]
+        nm["e4spd:nat:min"] = f"{kn.avg_speed_mean.min():.0f}"
+        nm["e4spd:nat:max"] = f"{kn.avg_speed_mean.max():.0f}"
+        nm["e4pmax:nat"] = pval(kn.vs_dqn_mcnemar_p.max())
+        nm["episodes:e4"] = str(int(short_t.n.sum()))
+
     # ---- filter ablation (brake, Qwen3.8-27B; 'none' and 'full' are the E1 cells) ----
     ab_t = pd.read_csv(SUM / "ablation_table.csv")
     for _, r in ab_t.iterrows():
@@ -268,7 +300,7 @@ def main() -> None:
     nm["check:max"] = pct(chk.max())
     nm["episodes"] = f"{int(cells.n.sum()):,}".replace(",", "\\,")
     nm["cells"] = str(len(cells))
-    tot = int(cells.n.sum()) + int(new_ab.n.sum()) + int(fast_t.n.sum())
+    tot = int(cells.n.sum()) + int(new_ab.n.sum()) + int(fast_t.n.sum()) + (int(short_t.n.sum()) if not short_t.empty else 0)
     nm["episodes:all"] = f"{tot:,}".replace(",", "\\,")
     nm["e1cells"] = str(len(main_t))
     nm["n"] = str(int(cells.n.min())) if cells.n.min() == cells.n.max() else f"{cells.n.min()}--{cells.n.max()}"
@@ -341,6 +373,18 @@ def main() -> None:
             cl, cf = "\\multicolumn{2}{c}{not run: fails parsing}", None
         row = f"{short.get(r.label, r.label)} & {r.latency_mean_s:.1f} & {r.tokens_out_mean_all:.0f} & {r.decode_tok_s:.0f} & {kn} & {cl}"
         L.append(row + (f" & {cf}" if cf else "") + "\\\\")
+    sb = short_t[short_t.scenario == "brake"] if not short_t.empty else short_t
+    if not sb.empty:
+        def e4(method, k):
+            r = sb[(sb.method == method) & (sb.k == k)].iloc[0]
+            v = rate(r.collision_rate)
+            if r.vs_dqn_mcnemar_p < 0.05:
+                v = f"\\textbf{{{v}}}" if r.collision_rate < r.dqn_collision else f"{v}$^\\dagger$"
+            return v
+        r0 = sb.iloc[0]
+        kn = int(r0.k_nat)
+        L += ["\\midrule", f"gpt-4o-mini, short & {r0.latency_mean_s:.1f} & {r0.tokens_out_mean_all:.0f} & -- & {kn} & "
+              f"{e4('llm_only', 0)}$\\to${e4('llm_only', kn)} & {e4('hybrid_filtered', 0)}$\\to${e4('hybrid_filtered', kn)}\\\\"]
     d = main_t[(main_t.method == "dqn") & (main_t.scenario == "brake")].iloc[0]
     L += ["\\midrule", f"DQN only & & & & & \\multicolumn{{2}}{{c}}{{{rate(d.collision_rate)}}}\\\\",
           "\\bottomrule", "\\end{tabular}"]
