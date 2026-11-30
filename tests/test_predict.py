@@ -204,3 +204,96 @@ def test_scene_rule_accepts_a_correct_prediction():
     assert f.scene_fails(I, s2, p2) is True and f.scene_fails(I, p2, p2) is False
     assert f.check(adv, p, p, 4)[0] in (True, False)  # runs with the pred preset (no age rule)
     assert "age" in f.last_flags
+
+
+# ---------------------------------------------------------------- lane hold
+class _QBase:
+    """Stub base: proposes a fixed action and exposes Q-values like DQNPolicy."""
+
+    def __init__(self, action, q=None):
+        self.action, self.last_q = action, q
+        self.name, self.obs_type = "stub", "kinematics"
+
+    def reset(self, env, seed):
+        pass
+
+    def act(self, env, obs, t):
+        return self.action
+
+    def episode_info(self):
+        return {}
+
+    def step_info(self):
+        return {}
+
+
+def test_hold_action_uses_best_lane_keeping_q():
+    from llmdelay.policies.lane_hold import hold_action
+
+    q = [9.0, 1.0, 8.0, 3.0, 2.0]  # wants a lane change; best lane-keeping action is FASTER
+    assert hold_action(_QBase(L, q), L) == S  # default mode: slower
+    assert hold_action(_QBase(L, q), L, "q") == F
+    assert hold_action(_QBase(R, q), R, "q") == F
+    assert hold_action(_QBase(R, q), R, "idle") == I
+    for mode in ("slower", "q", "idle"):
+        assert hold_action(_QBase(F, q), F, mode) == F  # lane-keeping actions pass through
+    assert hold_action(_QBase(L, None), L, "q") == I  # no Q-values: IDLE
+    with pytest.raises(ValueError):
+        hold_action(_QBase(L, q), L, "brake")
+
+
+def test_dqn_act_is_greedy_on_q_values():
+    import numpy as np
+    from llmdelay.policies.dqn import DQNPolicy
+
+    p = DQNPolicy()
+    env = make_env("dense", 105, obs=p.obs_type)
+    obs, _ = env.reset()
+    for t in range(6):
+        a = p.act(env, obs, t)
+        ref, _ = p.model.predict(obs, deterministic=True)
+        assert a == int(ref) == int(np.argmax(p.last_q))
+        obs, *_ = env.step(a)
+
+
+@pytest.mark.parametrize("predict", [False, True])
+def test_hybrid_lane_hold_blocks_base_lane_changes_only_while_pending(predict):
+    from llmdelay.policies.hybrid import HybridPolicy
+
+    env = make_env("dense", 106, obs="kinematics")
+    obs, _ = env.reset()
+    base = _QBase(L, [9.0, 1.0, 8.0, 3.0, 2.0])
+    h = HybridPolicy(base, MockAdvisor(), 4, predict=predict, lane_hold=True)
+    h.reset(env, 106)
+    acts, srcs = [], []
+    for t in range(12):
+        a = h.act(env, obs, t)
+        acts.append(a)
+        srcs.append(h.step_info()["source"])
+        obs, *_ = env.step(a)
+    assert all(a == S for a, s in zip(acts, srcs) if s == "base")  # held: SLOWER instead of LEFT
+    info = h.episode_info()
+    assert info["lane_hold"] and info["lane_changes_blocked"] == srcs.count("base")
+    assert info["advice_arrived"] == 2 and 0 <= info["advice_same_lane"] <= 2
+    # k = 0: nothing is ever pending, so nothing is held
+    h0 = HybridPolicy(_QBase(L, [9.0, 1.0, 8.0, 3.0, 2.0]), MockAdvisor(), 0, lane_hold=True)
+    h0.reset(env, 106)
+    h0.act(env, obs, 0)
+    assert h0.episode_info()["lane_changes_blocked"] == 0
+
+
+def test_factory_lane_hold_cells():
+    from llmdelay.policies.dqn import DQNPolicy
+    from llmdelay.policies.factory import build_policy
+    from llmdelay.policies.lane_hold import LaneHoldPolicy
+
+    p = build_policy({"method": "hybrid_unfiltered", "k": 4, "advisor": "mock", "base": "dqn", "lane_hold": True})
+    assert p.lane_hold and not p.predict and isinstance(p.base, DQNPolicy)  # the base itself is not wrapped
+    p = build_policy({"method": "hybrid_filtered_pred", "k": 4, "advisor": "mock", "lane_hold": True})
+    assert p.lane_hold and p.predict
+    assert isinstance(build_policy({"method": "dqn", "lane_hold": True}), LaneHoldPolicy)
+    assert build_policy({"method": "dqn", "lane_hold": True, "lane_hold_action": "q"}).mode == "q"
+    p = build_policy({"method": "hybrid_unfiltered", "k": 2, "advisor": "mock", "lane_hold": True,
+                      "lane_hold_action": "idle"})
+    assert p.lane_hold_action == "idle" and isinstance(p.base, DQNPolicy)
+    assert not build_policy({"method": "hybrid_unfiltered", "k": 4, "advisor": "mock"}).lane_hold

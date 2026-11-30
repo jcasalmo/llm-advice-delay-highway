@@ -41,9 +41,20 @@ class DQNPolicy(BasePolicy):
         self.obs_type = "kinematics" if self.model.policy.__class__.__name__ == "MlpPolicy" else "image"
         self.model_path = str(model_path or DEFAULT_MODEL)
 
+    def q_values(self, obs):
+        """Q-values of the 5 meta-actions for this observation (one forward pass)."""
+        import torch
+
+        pol = self.model.policy
+        obs_t, _ = pol.obs_to_tensor(obs)
+        with torch.no_grad():
+            return pol.q_net(obs_t)[0].cpu().numpy()
+
     def act(self, env, obs, t: int) -> int:
-        action, _ = self.model.predict(obs, deterministic=True)
-        return int(action)
+        # greedy = argmax Q, exactly what model.predict(deterministic=True) returns; the Q-values
+        # are kept for lane hold (policies/lane_hold.py) so it needs no second forward pass
+        self.last_q = self.q_values(obs)
+        return int(self.last_q.argmax())
 
     def episode_info(self) -> dict:
         return {"dqn_model": Path(self.model_path).name}

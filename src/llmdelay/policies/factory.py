@@ -12,7 +12,10 @@ predicted for the arrival step. Any hybrid cell can also carry `predict: true`. 
 predicted hybrids default to the filter preset `pred` (scene + ttc; the scene rule compares the
 predicted scene with the arrived one) unless the cell names a `filter`; A_max / TTC_min /
 gap_min are per-cell overrides as usual. llm_only_pred takes `llm` (DiLu backend key) or
-`advisor` (e.g. mock) like the hybrids.
+`advisor` (e.g. mock) like the hybrids. `lane_hold: true` (policies/lane_hold.py): in a hybrid
+cell, the base may not change lanes while a query is pending; in a `dqn` cell, never (the
+"DQN + lane hold, no LLM" control). `lane_hold_action`: slower (default) | q | idle, what
+replaces a blocked lane change.
 """
 from __future__ import annotations
 
@@ -39,7 +42,8 @@ def _load_plugins() -> None:
 
 def build_base(cell: dict):
     """The hybrid's base driver: cell['base'] in {dqn (default), idm, random}."""
-    return build_policy({**cell, "method": cell.get("base", "dqn")})
+    base_cell = {k: v for k, v in cell.items() if k not in ("lane_hold", "lane_hold_action")}  # the hybrid applies the hold itself
+    return build_policy({**base_cell, "method": cell.get("base", "dqn")})
 
 
 def build_advisor(cell: dict):
@@ -71,7 +75,9 @@ def build_hybrid(cell: dict):
         filt = StalenessFilter(load_filter_config(preset, **overrides))
     adv = build_advisor(cell)
     return HybridPolicy(build_base(cell), adv, int(cell.get("k", 0)), filt, name=m,
-                        backend=getattr(adv, "backend", None), predict=predict)
+                        backend=getattr(adv, "backend", None), predict=predict,
+                        lane_hold=bool(cell.get("lane_hold", False)),
+                        lane_hold_action=cell.get("lane_hold_action", "slower"))
 
 
 def build_llm_only_pred(cell: dict):
@@ -116,5 +122,9 @@ def build_policy(cell: dict):
         return RandomPolicy()
     if m == "dqn":
         from llmdelay.policies.dqn import DQNPolicy
-        return DQNPolicy(cell.get("dqn_model"))
+        p = DQNPolicy(cell.get("dqn_model"))
+        if cell.get("lane_hold"):
+            from llmdelay.policies.lane_hold import LaneHoldPolicy
+            p = LaneHoldPolicy(p, cell.get("lane_hold_action", "slower"))
+        return p
     raise KeyError(f"unknown method {m!r}")

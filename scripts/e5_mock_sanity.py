@@ -2,6 +2,10 @@
 
 The mock advisors are IDM on the snapshot they are given, so with prediction they act on the
 scene predicted for the arrival step. Tuning seeds only (100-109 by default), DQN base.
+Each hybrid runs with lane_hold false/true (the base may not change lanes while a query is
+pending; blocked lane changes become SLOWER, or the DQN's best lane-keeping Q-value action for
+lane_hold_action=q), giving the 2x2 prediction x lane-hold design; controls: DQN alone and DQN +
+lane hold (no LLM) in the three substitute modes.
 
   python scripts/e5_mock_sanity.py                    # runs (resumable) and summarizes
   python scripts/e5_mock_sanity.py --summary-only
@@ -38,27 +42,46 @@ def cells(seeds, ks, scenarios):
             for k in ks:
                 for adv in ("mock", "noisymock"):
                     for m in HYBRIDS:
-                        c = {"method": m, "scenario": sc, "seed": seed, "k": k, "base": "dqn", "advisor": adv}
-                        if adv == "noisymock":
-                            c["p_bad"] = 0.3
-                        out.append(c)
+                        for hold in (None, "slower", "q"):
+                            c = {"method": m, "scenario": sc, "seed": seed, "k": k, "base": "dqn", "advisor": adv}
+                            if adv == "noisymock":
+                                c["p_bad"] = 0.3
+                            if hold:  # cells without the fields keep their original keys (resume)
+                                c["lane_hold"] = True
+                                if hold != "slower":  # slower is the default
+                                    c["lane_hold_action"] = hold
+                            out.append(c)
                 for m in ("llm_only", "llm_only_pred"):
                     out.append({"method": m, "scenario": sc, "seed": seed, "k": k, "advisor": "mock"})
+            out.append({"method": "dqn", "scenario": sc, "seed": seed, "k": -1})
+            out.append({"method": "dqn", "scenario": sc, "seed": seed, "k": -1, "lane_hold": True})
+            for mode in ("q", "idle"):
+                out.append({"method": "dqn", "scenario": sc, "seed": seed, "k": -1, "lane_hold": True,
+                            "lane_hold_action": mode})
     return out
 
 
 def summarize(raw: Path, out_csv: Path) -> pd.DataFrame:
     df = pd.DataFrame(load_rows(raw))
-    df["advisor"] = df["advisor"].fillna("mock")
-    g = (df.groupby(["advisor", "method", "k"])
+    df["advisor"] = df["advisor"].fillna("none").where(df["method"] == "dqn", df["advisor"].fillna("mock"))
+    df["lane_hold"] = df["lane_hold"].fillna(False).astype(bool) if "lane_hold" in df else False
+    df["hold"] = "none"
+    if "lane_hold_action" in df:
+        df.loc[df.lane_hold, "hold"] = df.loc[df.lane_hold, "lane_hold_action"].replace("", None).fillna("slower")
+    keys = ["advisor", "method", "hold", "k"]
+    g = (df.groupby(keys)
            .agg(collision=("collision", "mean"), distance=("distance", "mean"), n=("collision", "size"),
-                applied=("advice_applied", "mean"))
+                lane_changes=("n_left", "mean"), applied=("advice_applied", "mean"))
            .reset_index())
+    g["lane_changes"] = (df.groupby(keys)[["n_left", "n_right"]].sum().sum(axis=1)
+                         / df.groupby(keys).size()).values
+    if "advice_same_lane" in df:
+        s = df.groupby(keys)[["advice_same_lane", "advice_arrived"]].sum()
+        g = g.merge((s.advice_same_lane / s.advice_arrived).rename("same_lane_rate").reset_index(), on=keys, how="left")
     for r in ("age", "scene", "ttc"):
         col = f"advice_rejected_{r}"
         if col in df:
-            g = g.merge(df.groupby(["advisor", "method", "k"])[col].mean().rename(f"rej_{r}").reset_index(),
-                        on=["advisor", "method", "k"], how="left")
+            g = g.merge(df.groupby(keys)[col].mean().rename(f"rej_{r}").reset_index(), on=keys, how="left")
     g = g.round(3)
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     g.to_csv(out_csv, index=False)
