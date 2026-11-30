@@ -27,7 +27,7 @@ from llmdelay.snapshot import VEHICLE_LENGTH, Snapshot, lead_vehicle
 LANE_LEFT, IDLE, LANE_RIGHT, FASTER, SLOWER = 0, 1, 2, 3, 4
 RULES = ("age", "scene", "ttc")
 
-DEFAULTS = dict(A_max=2, TTC_min=2.0, gap_min=10.0, horizon_s=2.0, speed_tau_s=0.6,
+DEFAULTS = dict(A_max=2, TTC_min=3.0, gap_min=10.0, horizon_s=2.0, speed_tau_s=0.6,
                 ttc_exempt_slower=True, rules=list(RULES))
 
 

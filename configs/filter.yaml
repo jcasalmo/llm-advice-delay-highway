@@ -1,7 +1,10 @@
 # StalenessFilter config (master plan §3.5). Defaults are frozen after tuning on seeds 100-109
 # (scripts/tune_filter.py); never tune on eval seeds 0-29.
+# FROZEN 2026-11-29 by C's tuning (Great Lakes job 66987036: qwen38, seeds 100-104 x 3 scenarios x k {1,2,4},
+# n=45 per pair; results/summary/tune_filter_qwen38.csv): A_max 2 / TTC_min 3.0, collision 0.289, 705 m.
+# Four pairs tied at 0.289 (2/3.0, 3/2.0, 3/3.0, 2/2.0); ties broken by distance. A_max 1 was worst (0.33-0.36).
 A_max: 2            # age rule: reject if t - query_t > A_max (decision steps)
-TTC_min: 2.0        # ttc rule: reject if predicted TTC to the new lead < TTC_min (s)
+TTC_min: 3.0        # ttc rule: reject if predicted TTC to the new lead < TTC_min (s)
 gap_min: 10.0       # ttc rule: ... or any predicted bumper gap (lead, or rear in target lane) < gap_min (m)
 horizon_s: 2.0      # ttc rule look-ahead
 speed_tau_s: 0.6    # ego speed-tracking time constant (highway-env MDPVehicle: KP_A = 1/0.6)
