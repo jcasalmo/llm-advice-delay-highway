@@ -1,0 +1,194 @@
+% ROB 535 / NAVARCH 565 final project poster, Team 4. Version 3 (simplified).
+% 48 x 36 in landscape. Build: latexmk -pdf poster_v3.tex (after `make` for the figures).
+% v2 (poster.tex -> poster_final.pdf) is the printed one and is left untouched.
+\documentclass[25pt, a0paper, margin=0mm, innermargin=14mm,
+               blockverticalspace=14mm, colspace=14mm]{tikzposter}
+\geometry{paperwidth=48in, paperheight=36in}
+\makeatletter
+\setlength{\TP@visibletextwidth}{\textwidth-2\TP@innermargin}
+\setlength{\TP@visibletextheight}{\textheight-2\TP@innermargin}
+\makeatother
+
+\usepackage{amsmath, amssymb}
+\usepackage[scaled=0.95]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{sansmath}\sansmath
+\usepackage{graphicx, booktabs, array, tabularx, xcolor, enumitem}
+\usetikzlibrary{positioning,arrows.meta,calc}
+
+% ---- font sizes: body 30 pt, title 100 pt ----
+\makeatletter
+\renewcommand\tiny{\@setfontsize\tiny{18}{22}}
+\renewcommand\scriptsize{\@setfontsize\scriptsize{21}{25}}
+\renewcommand\footnotesize{\@setfontsize\footnotesize{24}{29}}
+\renewcommand\small{\@setfontsize\small{27}{33}}
+\renewcommand\normalsize{\@setfontsize\normalsize{30}{38}}
+\renewcommand\large{\@setfontsize\large{38}{46}}
+\renewcommand\Large{\@setfontsize\Large{46}{55}}
+\renewcommand\LARGE{\@setfontsize\LARGE{56}{66}}
+\renewcommand\huge{\@setfontsize\huge{68}{80}}
+\renewcommand\Huge{\@setfontsize\Huge{100}{116}}
+\makeatother
+
+\definecolor{umblue}{HTML}{00274C}
+\definecolor{ummaize}{HTML}{FFCB05}
+\definecolor{umgrey}{HTML}{F3F4F6}
+\definecolorstyle{UMich}{
+  \definecolor{colorOne}{HTML}{00274C}
+  \definecolor{colorTwo}{HTML}{FFCB05}
+  \definecolor{colorThree}{HTML}{F3F4F6}
+}{
+  \colorlet{backgroundcolor}{white}
+  \colorlet{framecolor}{colorOne}
+  \colorlet{titlefgcolor}{white}
+  \colorlet{titlebgcolor}{colorOne}
+  \colorlet{blocktitlebgcolor}{colorOne}
+  \colorlet{blocktitlefgcolor}{white}
+  \colorlet{blockbodybgcolor}{white}
+  \colorlet{blockbodyfgcolor}{black}
+  \colorlet{innerblocktitlebgcolor}{colorTwo}
+  \colorlet{innerblocktitlefgcolor}{colorOne}
+  \colorlet{innerblockbodybgcolor}{colorThree}
+  \colorlet{innerblockbodyfgcolor}{black}
+  \colorlet{notefgcolor}{black}
+  \colorlet{notebgcolor}{colorTwo!35}
+  \colorlet{noteframecolor}{colorTwo}
+}
+\usecolorstyle{UMich}
+\usebackgroundstyle{Empty}
+\usetitlestyle{Filled}
+\useblockstyle{Default}
+\tikzposterlatexaffectionproofoff
+
+\setlist{leftmargin=1.1em, itemsep=12pt, topsep=6pt, parsep=0pt}
+\renewcommand{\labelitemi}{\textcolor{umblue}{\raisebox{0.1ex}{\small$\blacktriangleright$}}}
+
+\newcommand{\fig}[2]{\includegraphics[width=\linewidth, height=#2, keepaspectratio]{figs_v3/#1}}
+\newcommand{\keybox}[1]{\begin{tikzpicture}
+    \node[fill=ummaize!35, draw=ummaize, line width=3pt, rounded corners=10pt,
+          text width=\linewidth-36pt, inner sep=18pt, align=left] {#1};
+  \end{tikzpicture}}
+
+\title{When Should a Self-Driving Car Ask an LLM?}
+\author{Julio Casal, Vijay Ravi, Hansheng Liu}
+\institute{Team 4 \quad\textbullet\quad ROB 535 / NAVARCH 565, Fall 2026 \quad\textbullet\quad University of Michigan}
+\settitle{%
+  \begin{minipage}[c]{0.10\linewidth}\centering
+    \includegraphics[height=3.9in]{img/michigan_logo.png}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.76\linewidth}\centering
+    \color{titlefgcolor}{\Huge\bfseries \@title\par}\vspace{0.45em}
+    {\LARGE \@author\par}\vspace{0.25em}
+    {\Large \color{ummaize}\@institute\par}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.11\linewidth}\centering
+    \includegraphics[height=3.3in]{img/qr_repo.pdf}\par
+    \vspace{0.08in}{\scriptsize\color{white} code \& videos}
+  \end{minipage}}
+
+\begin{document}
+\maketitle[width=\paperwidth, linewidth=0pt, titletotopverticalspace=0mm,
+           titletoblockverticalspace=12mm, innersep=14mm]
+
+\begin{columns}
+% ---------------- left: problem, method, setup ----------------
+\column{0.30}
+\block{The problem}{
+  \begin{itemize}
+    \item LLMs can reason about traffic in plain words, which a normal RL driver can't.
+    \item But they're slow: our models took 1.6 to 22 seconds to answer.
+    \item A car decides every second, so by the time the answer shows up, the road has changed.
+  \end{itemize}
+  \vspace{6mm}
+  \keybox{\textbf{Our question:} how much does that delay hurt, and does throwing out
+    old advice fix it?}
+}
+
+\block{What we built}{
+  \centering\includegraphics[width=\linewidth]{fig_system_simple.pdf}\par\vspace{8mm}
+  \raggedright
+  A DQN drives every second. In the background we ask an LLM for advice, and the answer
+  arrives $k$ seconds late. We tried using the advice as soon as it arrives, using it only if
+  it's still fresh, and letting the LLM drive alone.
+}
+
+\block{Setup}{
+  \begin{itemize}
+    \item highway-env simulator: 4-lane highway, 40-second drives.
+    \item Three kinds of traffic: dense, a car ahead slams on the brakes, and aggressive
+          drivers.
+    \item Delay $k$ from 0 to 16 seconds, 30 drives for each setting.
+    \item Open-source LLMs run on the U-M Great Lakes cluster.
+  \end{itemize}
+  \vspace{4mm}
+  {\footnotesize Sudden braking (our car in green):}\par\vspace{2mm}
+  \includegraphics[width=\linewidth]{../figures/scenario_brake.png}
+}
+
+% ---------------- middle: main result + failure example ----------------
+\column{0.40}
+\block{Fresh advice helps, late advice doesn't}{
+  \fig{F1.pdf}{9in}\par\vspace{6mm}
+  \begin{itemize}
+    \item \textbf{With instant advice, crashes drop a lot:} dense traffic 83\% $\to$ 10\%,
+          sudden braking 63\% $\to$ 7\%. The catch: it drives slower.
+    \item \textbf{After about 2 seconds of delay, the benefit is gone.}
+    \item \textbf{The LLM can't drive alone if it's slow:} with 8+ seconds of delay it crashes in most drives.
+    \item \textbf{Throwing out old advice} keeps it from making things worse, but it can't
+          make slow advice useful.
+  \end{itemize}
+}
+
+\block{Example: a crash caused by old advice}{
+  {\centering\fig{F6.pdf}{6.2in}\par}\vspace{5mm}
+  The LLM was asked right before the car ahead braked. Its answer, ``keep going,'' showed up
+  4 seconds later and overrode the DQN's ``slow down.'' Crash. With the freshness check, the
+  old answer is thrown out and the car is fine.
+}
+
+% ---------------- right: models + takeaways ----------------
+\column{0.30}
+\block{Which LLM is fast enough?}{
+  Sudden braking, DQN + advice (fresh only), each model at its real answer time.
+  The DQN alone crashes in \textbf{63\%} of drives.\par\vspace{6mm}
+  {\centering\large
+  \renewcommand{\arraystretch}{1.3}\setlength{\tabcolsep}{14pt}\begin{tabular}{@{}l r r@{}}
+    \toprule
+    \textbf{Model} & \textbf{Answer time} & \textbf{Crashes} \\ \midrule
+    Qwen3.8-27B        & 22 s   & 63\% \\
+    Gemma-4-31B        & 15 s   & 63\% \\
+    Qwen3.6-35B        & 2.8 s  & 63\% \\
+    gpt-oss-120b       & 1.9 s  & 50\% \\
+    gpt-oss-20b        & 1.6 s  & 73\% \\ \midrule
+    \textbf{gpt-4o-mini, short answer} & \textbf{0.8 s} & \textbf{10\%} \\
+    \bottomrule
+  \end{tabular}\par}
+  \vspace{3mm}{\footnotesize 63\% means every answer was too old, so the DQN drove.\par}
+  \vspace{6mm}
+  \begin{itemize}
+    \item Model size didn't decide speed. What mattered was how long the answer was and how fast the model writes it.
+    \item Asking for \emph{just the action}, with no explanation, got gpt-4o-mini under
+          1 second, and then it clearly beat the DQN.
+  \end{itemize}
+}
+
+\block{Takeaways}{
+  \keybox{\Large\textbf{An LLM advisor only helps if it answers in about a second.}}
+  \par\vspace{6mm}
+  \begin{itemize}\large
+    \item Late advice is useless, and can be dangerous.
+    \item Keep the LLM's answer short.
+    \item Checking advice for freshness is a cheap safety net.
+  \end{itemize}
+  \vspace{4mm}
+  {\small\textbf{Limitations:} delay is simulated, highway only, and our DQN isn't a
+  great driver, so it's easy to beat.}\par
+  \vspace{4mm}{\color{umblue}\rule{\linewidth}{2pt}}\par\vspace{2mm}
+  {\scriptsize\textbf{References.}
+  L.~Wen \emph{et al.}, DiLu, ICLR 2024.
+  V.~Mnih \emph{et al.}, DQN, \emph{Nature} 2015.
+  E.~Leurent, highway-env, 2018.
+  W.~Kwon \emph{et al.}, vLLM, SOSP 2023.\par}
+}
+\end{columns}
+\end{document}

@@ -1,0 +1,40 @@
+% Plain-language system diagram for poster v3 (no math notation).
+% The report keeps using fig_system.tex.
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage[scaled=0.92]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\input{figstyle.tex}
+
+\begin{document}
+\begin{tikzpicture}[font=\large]
+  \node[blk, fill=umblue, text=white, minimum height=44mm, text width=24mm] (env)
+       {\textbf{Simulator}\\[2pt]highway traffic};
+
+  \node[blk, fill=fastfill, draw=fastline, right=10mm of env.north east, anchor=north west,
+        text width=40mm] (dqn)
+       {\textbf{DQN driver}\\picks an action\\every second};
+
+  \node[blk, fill=slowfill, draw=slowline, right=10mm of env.south east, anchor=south west,
+        text width=40mm] (llm)
+       {\textbf{LLM advisor}\\reads the scene as text,\\answer comes $k$ s later};
+
+  \node[blk, fill=filtfill, draw=filtline, right=8mm of llm, text width=34mm, align=left] (filt)
+       {\textbf{Is it still fresh?}\\[1pt]
+        \textcolor{filtline}{\textbullet}\ not too old\\
+        \textcolor{filtline}{\textbullet}\ same scene\\
+        \textcolor{filtline}{\textbullet}\ not unsafe};
+
+  \node[blk, fill=umblue, text=white, minimum height=44mm, text width=27mm,
+        right=10mm of filt.east |- env.center, anchor=west] (car)
+       {\textbf{Car acts}\\[3pt]advice if fresh,\\otherwise\\the DQN's choice};
+
+  \draw[flow] (env.east |- dqn) -- (dqn);
+  \draw[flow] (env.east |- llm) -- (llm);
+  \draw[flow, fastline] (dqn) -- (car.west |- dqn);
+  \draw[flow, slowline] (llm) -- (filt);
+  \draw[flow, filtline] (filt.east) -- node[lbl, font=\normalsize, above]{yes} (car.west |- filt.east);
+  \draw[flow, very thick, umblue] (car.north) -- ++(0,5mm) -| node[lbl, font=\normalsize, pos=0.25, above]
+       {left / right / faster / slower / keep going} (env.north);
+\end{tikzpicture}
+\end{document}

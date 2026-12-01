@@ -1,5 +1,45 @@
 # Talking points: poster session (Mon Dec 7, 3 PM, 1109 FXB)
 
+## For poster v3 (the simpler one, `poster_v3.pdf`)
+
+Use this section if we print v3. The detailed notes further down still hold for questions;
+they use the paper's terms ("filtered hybrid" = "DQN + advice, fresh only", "unfiltered
+hybrid" = "DQN + advice, always used", k = the delay in seconds).
+
+**30 seconds.**
+> LLMs can reason about traffic, but they're slow, and a car decides every second. So we let a
+> normal RL driver, a DQN, drive, and asked an LLM for advice in the background. If the advice
+> is instant, crashes drop a lot, 83% to 10% in dense traffic. But after about 2 seconds of
+> delay the benefit is gone, and throwing out old advice only keeps it from hurting. Our big
+> open models took 2 to 22 seconds. The one that worked was gpt-4o-mini asked for just the
+> action: under a second, and it beat the DQN, 63% to 10% crashes when the car ahead brakes.
+
+**2 minutes (left to right).**
+1. *The problem.* LLM drivers explain their choices in words, but one answer took us up to 22 s.
+   By then the road has changed.
+2. *What we built* (diagram). The DQN acts every second. The LLM's answer shows up k seconds
+   late. We either use it right away, use it only if it's still fresh (not too old, same scene,
+   not unsafe), or let the LLM drive alone.
+3. *Main plot.* Left edge = instant advice: way fewer crashes, but slower driving (about 18–21 vs
+   26 m/s). Move right: by 2 s of delay all the lines are back at the DQN's dashed line or worse.
+   The LLM driving alone gets worse and worse.
+4. *Crash example.* Asked right before the car ahead braked; the answer "keep going" arrived 4 s
+   later and overrode "slow down". The freshness check throws it out and the car survives. It's
+   one example: the check stops harm, it doesn't make slow advice good.
+5. *Which LLM.* At each model's real speed, only gpt-oss-120b squeaks under the DQN (50% vs 63%,
+   not significant). The 63% rows mean every answer was too old, so the DQN drove. Asking
+   gpt-4o-mini for just the action (3 tokens) took 0.8 s, and it beat the DQN: 10% vs 63% on
+   braking, 37% vs 83% in dense traffic.
+6. *Takeaway.* An LLM advisor only helps if it answers in about a second: keep its answer short.
+
+**New since v2 (be ready for it).** v2 says "none of our models is fast enough". That was before
+the short-answer runs. gpt-4o-mini goes through OpenAI's API; its 0.8 s was measured from a
+laptop, network included. Dropping the reasoning didn't make its instant advice worse.
+
+---
+
+## Original notes (poster v2)
+
 Final v2 (Nov 30, with the filter ablation and E3). Every number below is from
 `results/summary/{main_table,model_table,paired_tests,ablation_table,fast_model_table,latency_table}.csv`
 (via `report/tables/numbers.tex`) and matches the poster. Every teammate
