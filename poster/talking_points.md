@@ -21,7 +21,7 @@ hybrid" = "DQN + advice, always used", k = the delay in seconds).
    late. We either use it right away, use it only if it's still fresh (not too old, same scene,
    not unsafe), or let the LLM drive alone.
 3. *Main plot.* Left edge = instant advice: way fewer crashes, but slower driving (about 18–21 vs
-   26 m/s). Move right: by 2 s of delay all the lines are back at the DQN's dashed line or worse.
+   25–27 m/s). Move right: by 2 s of delay all the lines are back at the DQN's dashed line or worse.
    The LLM driving alone gets worse and worse.
 4. *Crash example.* Asked right before the car ahead braked; the answer "keep going" arrived 4 s
    later and overrode "slow down". The freshness check throws it out and the car survives. It's
