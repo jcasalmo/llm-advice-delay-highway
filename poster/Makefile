@@ -20,7 +20,7 @@ poster.pdf: poster.tex $(FIGS) img/qr_repo.pdf ../report/tables/numbers.tex
 	cp poster.pdf poster_final.pdf
 
 # v3: simpler poster (plain wording, 6 panels); v2 (poster_final.pdf) is the printed one
-v3: fig_system_simple.pdf img/qr_repo.pdf
+v3: fig_system_simple.pdf
 	cd .. && .venv/bin/python poster/figs_src/make_v3_figs.py
 	latexmk -pdf -interaction=nonstopmode -halt-on-error poster_v3.tex
 
