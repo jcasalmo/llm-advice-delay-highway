@@ -2,6 +2,22 @@
 
 ROB 535 / NAVARCH 565 (University of Michigan, Fall 2026) final project, Team 4: Julio Casal, Vijay Ravi, Hansheng Liu.
 
+## The crash from the poster
+
+A car ahead brakes suddenly (our car is green). The LLM's advice arrives 4 seconds late.
+
+**Advice always used:** the old "keep going" advice overrides the DQN's "slow down", and the car crashes.
+
+<img src="figures/video/hybrid_unfiltered_brake_k4_s14.gif" width="100%" alt="Always-used advice: the car crashes">
+
+**Fresh advice only:** the old advice is thrown out, the DQN slows down, and the car gets through.
+
+<img src="figures/video/hybrid_filtered_brake_k4_s14.gif" width="100%" alt="Fresh-only advice: the car gets through">
+
+(MP4 versions: [always used](figures/video/hybrid_unfiltered_brake_k4_s14.mp4), [fresh only](figures/video/hybrid_filtered_brake_k4_s14.mp4).)
+
+## Summary
+
 LLM drivers can reason about traffic in words, but they are slow. We study what happens when a large language model's driving advice arrives late. In [highway-env](https://github.com/Farama-Foundation/HighwayEnv), a CNN-DQN drives at every step (1 Hz), and a [DiLu](https://github.com/PJLab-ADG/DiLu)-style LLM driver gives advice that arrives *k* decision steps after the scene it was computed from. We compare four drivers (DQN only, unfiltered hybrid, filtered hybrid, LLM only) over k ∈ {0, 1, 2, 4, 8, 16}, in three traffic scenarios with 30 paired seeds. The filter rejects advice that is too old, was made for a scene that has changed, or fails a time-to-collision check, and an ablation tests its rules one at a time. Two more experiments run eight LLMs at their measured latency: four open models in E2 and four faster ones in E3 (gpt-oss-20b, Qwen3.5-4B, Gemma-4-E4B, and gpt-4o-mini through the API). The open models were served with vLLM on one RTX Pro 6000. E4 asks for the answer only, without DiLu's step-by-step reasoning (so far with gpt-4o-mini; the open models are pending).
 
 **Results** (3 840 episodes; findings 1–18 in `results/summary/FINDINGS.md`):
@@ -19,7 +35,7 @@ LLM drivers can reason about traffic in words, but they are slow. We study what 
 |---|---|
 | Report | [`report/submission/Team4_final_report.pdf`](report/submission/Team4_final_report.pdf) |
 | Poster | [`poster/poster_final.pdf`](poster/poster_final.pdf) (48×36 in) |
-| Failure-case videos | [unfiltered](figures/video/hybrid_unfiltered_brake_k4_s14.gif) and [filtered](figures/video/hybrid_filtered_brake_k4_s14.gif) hybrid, braking, k = 4, seed 14 |
+| Failure-case videos (shown above) | [unfiltered](figures/video/hybrid_unfiltered_brake_k4_s14.gif) and [filtered](figures/video/hybrid_filtered_brake_k4_s14.gif) hybrid, braking, k = 4, seed 14 |
 
 ## Layout
 
